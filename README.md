@@ -1,4 +1,4 @@
-# Eloquent AI Chatbot
+# RAG BASED AI Chatbot
 
 A production-ready RAG (Retrieval-Augmented Generation) chatbot powered by LangChain, FastAPI, Next.js, and Pinecone. Features real-time streaming responses via WebSocket, document ingestion, and intelligent conversation management.
 
