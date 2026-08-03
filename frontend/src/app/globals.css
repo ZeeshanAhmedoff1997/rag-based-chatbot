@@ -1,304 +1,489 @@
 @import "tailwindcss";
-@layer base {
-  /* Custom CSS variables for outstanding UI */
+
+/* ============================================================================
+   Midnight Aurora — design tokens
+   Dark is the default surface; [data-theme="light"] is the selected light mode
+   (its own steps, not an automatic flip).
+   Chart series colours were validated with the dataviz palette validator
+   against these exact surfaces (all-pairs, both modes).
+   ========================================================================== */
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-elevated: var(--elevated);
+  --color-overlay: var(--overlay);
+
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-contrast: var(--accent-contrast);
+
+  --color-hairline: var(--hairline);
+  --color-hairline-strong: var(--hairline-strong);
+
+  --color-good: var(--good);
+  --color-warning: var(--warning);
+  --color-serious: var(--serious);
+  --color-critical: var(--critical);
+
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --radius-card: 16px;
+  --radius-panel: 20px;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 :root {
-  --font-geist-sans: 'Geist Sans', system-ui, sans-serif;
-  --font-geist-mono: 'Geist Mono', monospace;
-    
-    /* Beautiful gradient colors */
-    --gradient-primary: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    --gradient-secondary: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-    --gradient-accent: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
-    --gradient-success: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
-    --gradient-warning: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
-    --gradient-error: linear-gradient(135deg, #ff6b6b 0%, #ffa726 100%);
-    
-    /* Glass morphism */
-    --glass-bg: rgba(255, 255, 255, 0.1);
-    --glass-border: rgba(255, 255, 255, 0.2);
-    --glass-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
-    
-    /* Dark theme gradients */
-    --gradient-dark-primary: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
-    --gradient-dark-bg: linear-gradient(135deg, #0c0c0c 0%, #1a1a1a 100%);
-    --gradient-dark-surface: linear-gradient(135deg, #1f1f1f 0%, #2d2d2d 100%);
+  color-scheme: dark;
+
+  --canvas: #0b0910;
+  --surface: #15131d;
+  --elevated: #1c1a27;
+  --overlay: rgba(10, 8, 16, 0.72);
+
+  --ink: #f4f2fb;
+  --ink-secondary: #b8b3ca;
+  --ink-muted: #8a85a0;
+  --ink-faint: #5d5975;
+
+  --accent: #a78bfa;
+  --accent-soft: rgba(167, 139, 250, 0.14);
+  --accent-ink: #c4b5fd;
+  --accent-contrast: #16091f;
+
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hairline-strong: rgba(255, 255, 255, 0.14);
+
+  /* Status — fixed across modes, always shipped with an icon + label */
+  --good: #0ca30c;
+  --warning: #fab219;
+  --serious: #ec835a;
+  --critical: #d03b3b;
+
+  /* Categorical series — validated for the dark surface #15131d */
+  --series-1: #9085e9;
+  --series-2: #199e70;
+  --series-3: #d95926;
+
+  --grid: rgba(255, 255, 255, 0.06);
+  --axis: rgba(255, 255, 255, 0.14);
+
+  --shadow-panel: 0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
+    0 24px 60px -20px rgba(0, 0, 0, 0.7);
+  --shadow-float: 0 1px 0 0 rgba(255, 255, 255, 0.06) inset,
+    0 32px 80px -24px rgba(0, 0, 0, 0.85);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --canvas: #fafafb;
+  --surface: #ffffff;
+  --elevated: #ffffff;
+  --overlay: rgba(15, 12, 25, 0.45);
+
+  --ink: #14121c;
+  --ink-secondary: #4b4860;
+  --ink-muted: #6f6b85;
+  --ink-faint: #9d99b0;
+
+  --accent: #7c3aed;
+  --accent-soft: rgba(124, 58, 237, 0.1);
+  --accent-ink: #6d28d9;
+  --accent-contrast: #ffffff;
+
+  --hairline: rgba(20, 18, 28, 0.09);
+  --hairline-strong: rgba(20, 18, 28, 0.16);
+
+  --good: #0ca30c;
+  --warning: #fab219;
+  --serious: #ec835a;
+  --critical: #d03b3b;
+
+  /* Categorical series — validated for the light surface #FAFAFB */
+  --series-1: #7c3aed;
+  --series-2: #0f9d6e;
+  --series-3: #c2410c;
+
+  --grid: rgba(20, 18, 28, 0.07);
+  --axis: rgba(20, 18, 28, 0.16);
+
+  --shadow-panel: 0 1px 2px rgba(20, 18, 28, 0.04),
+    0 12px 32px -12px rgba(20, 18, 28, 0.12);
+  --shadow-float: 0 2px 4px rgba(20, 18, 28, 0.05),
+    0 24px 60px -16px rgba(20, 18, 28, 0.18);
+}
+
+@layer base {
+  * {
+    border-color: var(--hairline);
   }
-  
-  [data-theme="dark"] {
-    --glass-bg: rgba(0, 0, 0, 0.2);
-    --glass-border: rgba(255, 255, 255, 0.1);
-    --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    font-variation-settings: "opsz" 32;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* Scrollbars — recessive until hovered */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--hairline-strong) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--hairline-strong);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--ink-faint);
+    background-clip: content-box;
   }
 }
 
-/* DaisyUI plugin for Tailwind v4: */
-@plugin "daisyui";
+/* ============================================================================
+   Ambience — the aurora field and grain that sit behind the app chrome
+   ========================================================================== */
 
-
-
-[data-theme="dark"] body {
-  background: #0a0a0a;
-  color: #ffffff;
+@utility aurora-field {
+  position: relative;
+  isolation: isolate;
 }
 
-/* Beautiful gradient utilities */
-.gradient-primary {
-  background: var(--gradient-primary);
+@utility aurora-field-layer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-.gradient-secondary {
-  background: var(--gradient-secondary);
+.aurora-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.42;
+  will-change: transform;
 }
 
-.gradient-accent {
-  background: var(--gradient-accent);
+[data-theme="light"] .aurora-blob {
+  opacity: 0.28;
+  filter: blur(90px);
 }
 
-.gradient-success {
-  background: var(--gradient-success);
+.aurora-blob--one {
+  width: 46rem;
+  height: 46rem;
+  top: -18rem;
+  left: -12rem;
+  background: radial-gradient(circle, #7c5cff 0%, transparent 68%);
+  animation: aurora-drift-a 26s ease-in-out infinite alternate;
 }
 
-.gradient-warning {
-  background: var(--gradient-warning);
+.aurora-blob--two {
+  width: 38rem;
+  height: 38rem;
+  top: -8rem;
+  right: -10rem;
+  background: radial-gradient(circle, #2dd4bf 0%, transparent 68%);
+  animation: aurora-drift-b 32s ease-in-out infinite alternate;
 }
 
-.gradient-error {
-  background: var(--gradient-error);
+/* Sits low and off-centre so it tints the edge without washing out the
+   composer that floats above it */
+.aurora-blob--three {
+  width: 32rem;
+  height: 32rem;
+  bottom: -24rem;
+  left: 18%;
+  opacity: 0.32;
+  background: radial-gradient(circle, #f472b6 0%, transparent 70%);
+  animation: aurora-drift-c 38s ease-in-out infinite alternate;
 }
 
-/* Glass morphism utilities */
-.glass {
-  background: var(--glass-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
+@keyframes aurora-drift-a {
+  to {
+    transform: translate3d(6rem, 4rem, 0) scale(1.15);
+  }
 }
 
-.glass-strong {
-  background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
+@keyframes aurora-drift-b {
+  to {
+    transform: translate3d(-5rem, 6rem, 0) scale(1.1);
+  }
 }
 
-/* Animated gradient background */
-.animated-gradient {
-  background: linear-gradient(-45deg, #667eea, #764ba2, #f093fb, #f5576c, #4facfe, #00f2fe);
-  background-size: 400% 400%;
-  animation: gradientShift 15s ease infinite;
+@keyframes aurora-drift-c {
+  to {
+    transform: translate3d(4rem, -5rem, 0) scale(1.2);
+  }
 }
 
-@keyframes gradientShift {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
+/* Fine film grain keeps the large dark gradients from banding */
+@utility grain {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.16;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
 }
 
-/* Enhanced button styles */
-.btn-gradient {
-  background: var(--gradient-primary);
-  border: none;
-  color: white;
-  font-weight: 600;
-  transition: all 0.3s ease;
+[data-theme="light"] .grain {
+  opacity: 0.05;
+}
+
+/* ============================================================================
+   Surface treatments
+   ========================================================================== */
+
+/* Frosted panel with the top hairline highlight that sells the glass */
+@utility panel {
+  background: color-mix(in oklab, var(--surface) 82%, transparent);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-panel);
+}
+
+@utility panel-solid {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-panel);
+}
+
+/* A 1px gradient ring that catches light along the top edge */
+@utility edge-light {
+  position: relative;
+}
+
+.edge-light::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--hairline-strong) 20%,
+    var(--hairline-strong) 80%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+@utility accent-glow {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--accent) 32%, transparent),
+    0 8px 32px -8px color-mix(in oklab, var(--accent) 45%, transparent);
+}
+
+/* ============================================================================
+   Motion
+   ========================================================================== */
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.shimmer {
   position: relative;
   overflow: hidden;
 }
 
-.btn-gradient:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
-}
-
-.btn-gradient::before {
-  content: '';
+.shimmer::after {
+  content: "";
   position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-  transition: left 0.5s;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--ink) 8%, transparent),
+    transparent
+  );
+  animation: shimmer 1.8s infinite;
 }
 
-.btn-gradient:hover::before {
-  left: 100%;
-}
-
-/* Outstanding Typography */
-.text-gradient {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  font-weight: 700;
-}
-
-.text-gradient-accent {
-  background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  font-weight: 600;
-}
-
-/* Clean Card Design */
-.card-clean {
-  background: white;
-  border-radius: 16px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  border: 1px solid rgba(0, 0, 0, 0.05);
-  transition: all 0.2s ease;
-}
-
-.card-clean:hover {
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-  transform: translateY(-1px);
-}
-
-[data-theme="dark"] .card-clean {
-  background: #1a1a1a;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -1px rgba(0, 0, 0, 0.2);
-}
-
-/* Outstanding Input Design */
-.input-outstanding {
-  background: white;
-  border: 2px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 16px 20px;
-  font-size: 16px;
-  transition: all 0.2s ease;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
-}
-
-.input-outstanding:focus {
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
-  outline: none;
-}
-
-[data-theme="dark"] .input-outstanding {
-  background: #1a1a1a;
-  border-color: #374151;
-  color: white;
-}
-
-[data-theme="dark"] .input-outstanding:focus {
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.2);
-}
-
-/* Professional Spacing */
-.spacing-section {
-  padding: 2rem;
-}
-
-.spacing-content {
-  padding: 1.5rem;
-}
-
-.spacing-tight {
-  padding: 1rem;
-}
-
-/* Message Bubble Design */
-.message-bubble {
-  background: white;
-  border-radius: 18px;
-  padding: 16px 20px;
-  margin: 8px 0;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
-  border: 1px solid rgba(0, 0, 0, 0.05);
-  max-width: 85%;
-}
-
-.message-bubble.user {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  margin-left: auto;
-  border: none;
-}
-
-.message-bubble.assistant {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-}
-
-[data-theme="dark"] .message-bubble {
-  background: #1e1e1e;
-  border-color: #374151;
-}
-
-[data-theme="dark"] .message-bubble.assistant {
-  background: #262626;
-  border-color: #404040;
-}
-
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: hsl(var(--bc) / 0.2);
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--bc) / 0.3);
-}
-
-/* Loading animation */
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+@keyframes caret-blink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  50%,
+  95% {
+    opacity: 0.15;
   }
 }
 
-.animate-spin {
-  animation: spin 1s linear infinite;
+.stream-caret {
+  display: inline-block;
+  width: 0.5ch;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: caret-blink 1.1s steps(1) infinite;
 }
 
-/* Focus styles */
-.focus-visible:focus-visible {
-  outline: 2px solid hsl(var(--p));
-  outline-offset: 2px;
+@keyframes thinking-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
 }
 
-/* Chat message animations */
-.message-enter {
-  opacity: 0;
-  transform: translateY(10px);
+/* Draws a chart line on once when it enters */
+@keyframes draw-line {
+  from {
+    stroke-dashoffset: var(--dash-length);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
-.message-enter-active {
-  opacity: 1;
-  transform: translateY(0);
-  transition: opacity 300ms, transform 300ms;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .aurora-blob {
+    animation: none;
+  }
 }
 
-/* File upload drag styles */
-.drag-active {
-  /* Fallback to CSS vars from DaisyUI theme to avoid @apply on plugin classes */
-  border-color: hsl(var(--p));
-  background-color: hsl(var(--p) / 0.05);
+/* ============================================================================
+   Typography helpers
+   ========================================================================== */
+
+@utility display {
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-weight: 600;
 }
 
-.drag-reject {
-  border-color: hsl(var(--er));
-  background-color: hsl(var(--er) / 0.05);
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rich text inside assistant messages */
+.prose-chat p {
+  margin-block: 0.5rem;
+}
+
+.prose-chat p:first-child {
+  margin-top: 0;
+}
+
+.prose-chat p:last-child {
+  margin-bottom: 0;
+}
+
+.prose-chat code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  padding: 0.15em 0.4em;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
+  border: 1px solid var(--hairline);
+}
+
+.prose-chat pre {
+  margin-block: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: 12px;
+  overflow-x: auto;
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+}
+
+.prose-chat pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.prose-chat ul,
+.prose-chat ol {
+  margin-block: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.prose-chat ul {
+  list-style: disc;
+}
+
+.prose-chat ol {
+  list-style: decimal;
+}
+
+.prose-chat li {
+  margin-block: 0.2rem;
+}
+
+.prose-chat strong {
+  font-weight: 600;
+  color: var(--ink);
 }

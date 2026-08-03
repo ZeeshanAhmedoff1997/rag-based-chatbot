@@ -1,14 +1,17 @@
 import logging
 import uuid
-from typing import Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from sqlmodel import Session
+from datetime import datetime, timedelta
+from typing import Dict, Any, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
+from sqlmodel import Session, select, func, or_
 from pathlib import Path
 
 from app.db.session import get_session
 from app.services.ingest_service import get_ingest_service
 from app.utils.s3_client import get_s3_client
 from app.models.document import Document
+from app.models.message import Message, MessageRole
+from app.models.session import Session as ChatSession
 from app.repositories.document_repo import DocumentRepo
 from app.schemas.ingest import (
     PresignRequest,
@@ -19,7 +22,7 @@ from app.schemas.ingest import (
     IngestResponse,
     DocumentStatusResponse
 )
-from app.api.dep import get_current_user
+from app.api.dep import get_current_user, require_admin
 from app.models.user import User
 from app.core.config import settings
 from app.db.seed import DatabaseSeeder
@@ -58,6 +61,256 @@ async def create_admin_user(
     except Exception as e:
         logger.error(f"Error creating admin user: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to create admin user: {str(e)}")
+
+def _serialize_document(document: Document) -> Dict[str, Any]:
+    """Flatten a Document row into the shape the admin dashboard consumes."""
+    metadata = document.doc_metadata or {}
+
+    return {
+        "id": document.id,
+        "title": document.title,
+        "category": document.category,
+        "doc_type": document.doc_type,
+        "status": document.status,
+        "s3_path": document.s3_path,
+        "created_at": document.created_at,
+        "indexed_at": document.indexed_at,
+        "error_message": document.error_message,
+        "total_chunks": document.total_chunks or 0,
+        "embedding_model": document.embedding_model,
+        "chunking_strategy": document.chunking_strategy,
+        "file_size": metadata.get("file_size") or metadata.get("size") or 0,
+        "content_type": metadata.get("content_type"),
+        "uploaded_by": metadata.get("uploaded_by_email"),
+        "metadata": metadata,
+    }
+
+
+def _bucket_by_day(rows: List[Any], days: int) -> Dict[str, int]:
+    """Turn (day, count) rows into a dense {ISO date: count} map covering `days` days."""
+    today = datetime.utcnow().date()
+    buckets = {
+        (today - timedelta(days=offset)).isoformat(): 0
+        for offset in range(days - 1, -1, -1)
+    }
+
+    for day, count in rows:
+        if day is None:
+            continue
+        # SQLite returns a string, Postgres a date object
+        key = day if isinstance(day, str) else day.isoformat()
+        key = key[:10]
+        if key in buckets:
+            buckets[key] = int(count)
+
+    return buckets
+
+
+@router.get("/documents")
+async def list_documents(
+    page: int = Query(1, ge=1, description="1-indexed page number"),
+    limit: int = Query(20, ge=1, le=100, description="Documents per page"),
+    status: Optional[str] = Query(None, description="Filter by ingestion status"),
+    category: Optional[str] = Query(None, description="Filter by category"),
+    q: Optional[str] = Query(None, description="Search document titles"),
+    db: Session = Depends(get_session),
+    current_user: User = Depends(require_admin),
+):
+    """
+    Paginated document listing for the admin dashboard, with optional
+    status/category filters and title search.
+    """
+    try:
+        filters = []
+        if status:
+            filters.append(Document.status == status)
+        if category:
+            filters.append(Document.category == category)
+        if q:
+            filters.append(Document.title.ilike(f"%{q}%"))
+
+        count_statement = select(func.count(Document.id))
+        page_statement = select(Document)
+        for condition in filters:
+            count_statement = count_statement.where(condition)
+            page_statement = page_statement.where(condition)
+
+        total = db.exec(count_statement).one()
+
+        documents = db.exec(
+            page_statement
+            .order_by(Document.created_at.desc())
+            .offset((page - 1) * limit)
+            .limit(limit)
+        ).all()
+
+        return {
+            "documents": [_serialize_document(document) for document in documents],
+            "total": total,
+            "page": page,
+            "limit": limit,
+            "pages": max(1, (total + limit - 1) // limit),
+        }
+
+    except Exception as e:
+        logger.error(f"Error listing documents: {e}")
+        raise HTTPException(status_code=500, detail="Failed to list documents")
+
+
+@router.get("/stats")
+async def get_ingest_stats(
+    days: int = Query(14, ge=1, le=90, description="Days of activity history"),
+    db: Session = Depends(get_session),
+    current_user: User = Depends(require_admin),
+):
+    """
+    Aggregate knowledge-base and conversation metrics powering the admin dashboard.
+    """
+    try:
+        since = datetime.utcnow() - timedelta(days=days - 1)
+        since = since.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        # --- Document counts by status -------------------------------------
+        status_rows = db.exec(
+            select(Document.status, func.count(Document.id)).group_by(Document.status)
+        ).all()
+        status_counts = {row[0]: int(row[1]) for row in status_rows}
+
+        total_documents = sum(status_counts.values())
+        total_chunks = int(db.exec(select(func.coalesce(func.sum(Document.total_chunks), 0))).one())
+
+        # --- Category breakdown --------------------------------------------
+        category_rows = db.exec(
+            select(Document.category, func.count(Document.id)).group_by(Document.category)
+        ).all()
+        category_counts = {(row[0] or "uncategorized"): int(row[1]) for row in category_rows}
+
+        # --- Document activity over time ------------------------------------
+        uploaded_rows = db.exec(
+            select(func.date(Document.created_at), func.count(Document.id))
+            .where(Document.created_at >= since)
+            .group_by(func.date(Document.created_at))
+        ).all()
+        indexed_rows = db.exec(
+            select(func.date(Document.indexed_at), func.count(Document.id))
+            .where(Document.indexed_at.is_not(None), Document.indexed_at >= since)
+            .group_by(func.date(Document.indexed_at))
+        ).all()
+        failed_rows = db.exec(
+            select(func.date(Document.created_at), func.count(Document.id))
+            .where(Document.status == "failed", Document.created_at >= since)
+            .group_by(func.date(Document.created_at))
+        ).all()
+
+        uploaded = _bucket_by_day(uploaded_rows, days)
+        processed = _bucket_by_day(indexed_rows, days)
+        failed = _bucket_by_day(failed_rows, days)
+
+        recent_activity = [
+            {
+                "date": day,
+                "uploaded": uploaded[day],
+                "processed": processed[day],
+                "failed": failed[day],
+            }
+            for day in uploaded
+        ]
+
+        # --- Conversation metrics -------------------------------------------
+        total_sessions = int(db.exec(select(func.count(ChatSession.id))).one())
+        total_messages = int(db.exec(select(func.count(Message.id))).one())
+        user_messages = int(
+            db.exec(
+                select(func.count(Message.id)).where(Message.role == MessageRole.USER)
+            ).one()
+        )
+        bot_messages = int(
+            db.exec(
+                select(func.count(Message.id)).where(Message.role == MessageRole.BOT)
+            ).one()
+        )
+
+        user_message_rows = db.exec(
+            select(func.date(Message.created_at), func.count(Message.id))
+            .where(Message.created_at >= since, Message.role == MessageRole.USER)
+            .group_by(func.date(Message.created_at))
+        ).all()
+        bot_message_rows = db.exec(
+            select(func.date(Message.created_at), func.count(Message.id))
+            .where(Message.created_at >= since, Message.role == MessageRole.BOT)
+            .group_by(func.date(Message.created_at))
+        ).all()
+        session_rows = db.exec(
+            select(func.date(ChatSession.created_at), func.count(ChatSession.id))
+            .where(ChatSession.created_at >= since)
+            .group_by(func.date(ChatSession.created_at))
+        ).all()
+
+        user_series = _bucket_by_day(user_message_rows, days)
+        bot_series = _bucket_by_day(bot_message_rows, days)
+        session_series = _bucket_by_day(session_rows, days)
+
+        message_activity = [
+            {
+                "date": day,
+                "user": user_series[day],
+                "bot": bot_series[day],
+                "sessions": session_series[day],
+            }
+            for day in user_series
+        ]
+
+        # --- Audience ---------------------------------------------------------
+        total_users = int(db.exec(select(func.count(User.id))).one())
+        anonymous_users = int(
+            db.exec(select(func.count(User.id)).where(User.is_anonymous == True)).one()  # noqa: E712
+        )
+
+        indexed_documents = status_counts.get("indexed", 0)
+
+        return {
+            # Keys consumed by the existing frontend ingestService contract
+            "totalDocuments": total_documents,
+            "pendingDocuments": status_counts.get("pending", 0),
+            "processingDocuments": status_counts.get("processing", 0)
+            + status_counts.get("reindexing", 0),
+            "indexedDocuments": indexed_documents,
+            "failedDocuments": status_counts.get("failed", 0),
+            "totalSize": 0,
+            "categoryCounts": category_counts,
+            "recentActivity": recent_activity,
+            # Richer dashboard metrics
+            "totalChunks": total_chunks,
+            "messageActivity": message_activity,
+            "conversations": {
+                "totalSessions": total_sessions,
+                "totalMessages": total_messages,
+                "userMessages": user_messages,
+                "botMessages": bot_messages,
+                "avgMessagesPerSession": round(total_messages / total_sessions, 1)
+                if total_sessions
+                else 0.0,
+            },
+            "users": {
+                "total": total_users,
+                "anonymous": anonymous_users,
+                "registered": total_users - anonymous_users,
+            },
+            "indexHealth": {
+                "indexedRatio": round(indexed_documents / total_documents, 4)
+                if total_documents
+                else 0.0,
+                "avgChunksPerDocument": round(total_chunks / indexed_documents, 1)
+                if indexed_documents
+                else 0.0,
+            },
+            "generatedAt": datetime.utcnow(),
+        }
+
+    except Exception as e:
+        logger.error(f"Error building ingest stats: {e}")
+        raise HTTPException(status_code=500, detail="Failed to build statistics")
+
 
 @router.post("/presign", response_model=PresignResponse)
 async def create_presigned_upload(
@@ -230,6 +483,7 @@ async def ingest_text_content(
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {str(e)}")
 
 @router.get("/status/{document_id}", response_model=DocumentStatusResponse)
+@router.get("/documents/{document_id}", response_model=DocumentStatusResponse)
 async def get_document_status(
     document_id: str,
     db: Session = Depends(get_session)
@@ -341,6 +595,7 @@ async def reindex_document(
         raise HTTPException(status_code=500, detail="Failed to start reindexing")
 
 @router.delete("/document/{document_id}")
+@router.delete("/documents/{document_id}")
 async def delete_document(
     document_id: str,
     db: Session = Depends(get_session)

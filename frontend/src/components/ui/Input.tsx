@@ -4,8 +4,7 @@ import { forwardRef } from 'react'
 import { cn } from '@/lib/utils'
 import type { ComponentType } from 'react'
 
-export interface InputComponentProps
-  extends React.InputHTMLAttributes<HTMLInputElement> {
+export interface InputComponentProps extends React.InputHTMLAttributes<HTMLInputElement> {
   error?: string
   startIcon?: ComponentType<{ className?: string }>
   endIcon?: ComponentType<{ className?: string }>
@@ -13,49 +12,65 @@ export interface InputComponentProps
 }
 
 const Input = forwardRef<HTMLInputElement, InputComponentProps>(
-  ({ 
-    className, 
-    type = 'text', 
-    error, 
-    startIcon: StartIcon, 
-    endIcon: EndIcon,
-    onChange,
-    onValueChange,
-    ...props 
-  }, ref) => {
+  (
+    {
+      className,
+      type = 'text',
+      error,
+      startIcon: StartIcon,
+      endIcon: EndIcon,
+      onChange,
+      onValueChange,
+      ...props
+    },
+    ref
+  ) => {
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      // Call native onChange if provided (e.g., react-hook-form)
       onChange?.(e)
-      // Also provide value-only callback for convenience
       onValueChange?.(e.target.value)
     }
 
     return (
-      <div className="relative">
-        {StartIcon && (
-          <div className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/60">
-            <StartIcon className="h-4 w-4" />
-          </div>
-        )}
-        
-        <input
-          type={type}
-          className={cn(
-            'input input-bordered w-full',
-            StartIcon && 'pl-10',
-            EndIcon && 'pr-10',
-            error && 'input-error',
-            className
+      <div className="w-full">
+        <div className="relative">
+          {StartIcon && (
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted">
+              <StartIcon className="h-4 w-4" />
+            </span>
           )}
-          ref={ref}
-          onChange={handleChange}
-          {...props}
-        />
-        
-        {EndIcon && (
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/60">
-            <EndIcon className="h-4 w-4" />
-          </div>
+
+          <input
+            ref={ref}
+            type={type}
+            onChange={handleChange}
+            aria-invalid={error ? true : undefined}
+            className={cn(
+              'h-11 w-full rounded-xl border bg-elevated/60 px-3.5 text-sm text-ink',
+              'placeholder:text-ink-faint',
+              'transition-[border-color,box-shadow,background-color] duration-200',
+              'hover:border-hairline-strong',
+              'focus:bg-elevated focus:outline-none',
+              error
+                ? 'border-[color-mix(in_oklab,var(--critical)_55%,transparent)] focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--critical)_18%,transparent)]'
+                : 'border-hairline focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]',
+              StartIcon && 'pl-10',
+              EndIcon && 'pr-10',
+              className
+            )}
+            {...props}
+          />
+
+          {EndIcon && (
+            <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-muted">
+              <EndIcon className="h-4 w-4" />
+            </span>
+          )}
+        </div>
+
+        {error && (
+          <p className="mt-1.5 text-xs text-[var(--critical)]" role="alert">
+            {error}
+          </p>
         )}
       </div>
     )

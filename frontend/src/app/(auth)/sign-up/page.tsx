@@ -3,18 +3,16 @@
 import { Suspense } from 'react'
 import { AuthLayout } from '@/components/Auth/AuthLayout'
 import { RegisterForm } from '@/components/Auth/RegisterForm'
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { ROUTES } from '@/lib/constants'
 
 function RegisterPageContent() {
   return (
     <AuthLayout
-      title="Join Eloquent AI"
-      subtitle="Create your account to start intelligent conversations"
+      title="Create your account"
+      subtitle="Keep your conversations across devices and pick up where you left off."
       footerText="Already have an account?"
-      footerLink={{
-        text: "Sign in here",
-        href: ROUTES.LOGIN
-      }}
+      footerLink={{ text: 'Sign in', href: ROUTES.LOGIN }}
     >
       <RegisterForm />
     </AuthLayout>
@@ -23,11 +21,13 @@ function RegisterPageContent() {
 
 export default function RegisterPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="loading loading-spinner loading-lg"></div>
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className="grid min-h-screen place-items-center bg-canvas">
+          <LoadingSpinner size="lg" />
+        </div>
+      }
+    >
       <RegisterPageContent />
     </Suspense>
   )

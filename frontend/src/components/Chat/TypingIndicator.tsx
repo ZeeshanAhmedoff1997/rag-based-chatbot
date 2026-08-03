@@ -1,6 +1,6 @@
-"use client"
+'use client'
 
-import React from 'react'
+import { cn } from '@/lib/utils'
 
 interface TypingIndicatorProps {
   className?: string
@@ -9,10 +9,21 @@ interface TypingIndicatorProps {
 
 export default function TypingIndicator({ className = '', dotClassName = '' }: TypingIndicatorProps) {
   return (
-    <span className={`inline-flex items-center gap-2 py-1 ${className}`} aria-label="Assistant is typing">
-      <span className={`w-2 h-2 rounded-full bg-primary/80 animate-bounce ${dotClassName}`} style={{ animationDelay: '0ms' }} />
-      <span className={`w-2 h-2 rounded-full bg-primary/80 animate-bounce ${dotClassName}`} style={{ animationDelay: '150ms' }} />
-      <span className={`w-2 h-2 rounded-full bg-primary/80 animate-bounce ${dotClassName}`} style={{ animationDelay: '300ms' }} />
+    <span
+      className={cn('inline-flex items-center gap-1', className)}
+      role="status"
+      aria-label="Assistant is responding"
+    >
+      {[0, 1, 2].map((index) => (
+        <span
+          key={index}
+          className={cn('h-1.5 w-1.5 rounded-full bg-accent', dotClassName)}
+          style={{
+            animation: 'thinking-bounce 1.3s ease-in-out infinite',
+            animationDelay: `${index * 0.16}s`,
+          }}
+        />
+      ))}
     </span>
   )
 }

@@ -1,98 +1,81 @@
-"use client"
+'use client'
 
-import { Menu, Plus, User, Sparkles } from 'lucide-react'
 import Link from 'next/link'
-import type { AnonymousUser, AnonymousSession } from '@/types/api'
+import { PanelLeft, Plus, UserPlus } from 'lucide-react'
+import type { AnonymousSession, AnonymousUser } from '@/types/api'
+import { ThemeToggle } from '@/components/ui/ThemeToggle'
+import { cn } from '@/lib/utils'
 
 interface ChatHeaderProps {
   user: AnonymousUser | null
   currentSession?: AnonymousSession
   onMenuClick: () => void
   onNewSession: () => void
+  isConnected?: boolean
 }
 
-export function ChatHeader({ 
-  user, 
-  currentSession, 
-  onMenuClick, 
-  onNewSession 
+export function ChatHeader({
+  user,
+  currentSession,
+  onMenuClick,
+  onNewSession,
+  isConnected = false,
 }: ChatHeaderProps) {
   return (
-    <header className="flex items-center justify-between px-8 py-6 bg-white border-b border-gray-100 shadow-sm">
-      {/* Left Section */}
-      <div className="flex items-center gap-3">
-        {/* Mobile Menu Button */}
+    <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-canvas/70 px-4 backdrop-blur-xl">
+      <div className="flex min-w-0 items-center gap-3">
         <button
           onClick={onMenuClick}
-          className="p-2 text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors lg:hidden"
-          aria-label="Open menu"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-ink-muted transition-colors hover:bg-elevated hover:text-ink lg:hidden"
+          aria-label="Open sidebar"
         >
-          <Menu className="h-5 w-5" />
+          <PanelLeft className="h-4 w-4" />
         </button>
 
-        {/* Session Title */}
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-linear-to-r from-blue-500 to-purple-600 rounded-xl">
-              <Sparkles className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gradient truncate">
-                {currentSession?.title || 'Conversation 1'}
-              </h1>
-              {currentSession && (
-                <p className="text-sm text-gray-500 mt-1">
-                  Started {new Date(currentSession.created_at).toLocaleDateString()}
-                </p>
-              )}
-            </div>
-          </div>
+        <div className="min-w-0">
+          <h1 className="truncate text-sm font-medium tracking-[-0.01em] text-ink">
+            {currentSession?.title || 'New conversation'}
+          </h1>
         </div>
+
+        {/* Live connection state — dot plus text, never colour alone */}
+        <span
+          className={cn(
+            'hidden items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] sm:inline-flex',
+            isConnected
+              ? 'border-[color-mix(in_oklab,var(--good)_30%,transparent)] text-[var(--good)]'
+              : 'border-hairline text-ink-faint'
+          )}
+        >
+          <span
+            className={cn('h-1.5 w-1.5 rounded-full', isConnected && 'animate-pulse')}
+            style={{ background: isConnected ? 'var(--good)' : 'var(--ink-faint)' }}
+          />
+          {isConnected ? 'Live' : 'Offline'}
+        </span>
       </div>
 
-      {/* Right Section */}
-      <div className="flex items-center gap-3">
-        {/* Authentication Buttons for Anonymous Users */}
+      <div className="flex shrink-0 items-center gap-2">
         {user?.is_anonymous && (
-          <>
-            <Link 
-              href="/login"
-              className="flex items-center gap-2 px-4 py-2 bg-linear-to-r from-blue-500 to-purple-600 text-white rounded-lg font-medium hover:shadow-lg transition-all duration-200 hover:scale-105 text-sm"
-            >
-              <User className="h-4 w-4" />
-              <span className="hidden sm:inline">Sign In</span>
-            </Link>
-            <Link 
-              href="/sign-up"
-              className="flex items-center gap-2 px-4 py-2 bg-linear-to-r from-purple-500 to-pink-500 text-white rounded-lg font-medium hover:shadow-lg transition-all duration-200 hover:scale-105 text-sm"
-            >
-              <Plus className="h-4 w-4" />
-              <span className="hidden sm:inline">Create Account</span>
-            </Link>
-          </>
+          <Link
+            href="/login"
+            className="hidden items-center gap-1.5 rounded-xl border border-hairline px-3 py-1.5 text-[13px] font-medium text-ink-secondary transition-colors hover:border-hairline-strong hover:text-ink sm:inline-flex"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Sign in
+          </Link>
         )}
 
-        {/* New Chat Button */}
+        <ThemeToggle />
+
         <button
           onClick={onNewSession}
-          className="flex items-center gap-2 px-6 py-3 bg-linear-to-r from-green-500 to-teal-500 text-white rounded-xl font-semibold hover:shadow-lg transition-all duration-200 hover:scale-105"
-          title="Start new conversation"
+          className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-accent-contrast transition-[filter,transform] hover:brightness-110 active:translate-y-px"
+          aria-label="Start a new conversation"
+          title="New conversation"
         >
-          <Plus className="h-5 w-5" />
-          <span className="hidden sm:inline">New Chat</span>
+          <Plus className="h-4 w-4" />
         </button>
-
-        {/* User Avatar/Menu for Authenticated Users */}
-        {!user?.is_anonymous && (
-          <div className="relative">
-            <button
-              className="w-10 h-10 rounded-full bg-linear-to-r from-blue-500 to-purple-600 flex items-center justify-center text-white font-semibold hover:shadow-lg transition-all duration-200"
-              title="User Menu"
-            >
-              <User className="h-5 w-5" />
-            </button>
-          </div>
-        )}
       </div>
     </header>
   )

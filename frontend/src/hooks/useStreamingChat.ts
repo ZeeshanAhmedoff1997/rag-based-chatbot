@@ -135,7 +135,14 @@ export function useStreamingChat({
 
     // Store the pending user message to display immediately
     setPendingUserMessage(text.trim())
-    
+
+    // Show the assistant as working from the moment we send. The server's
+    // `start` event can be seconds away (retrieval + first LLM token), and
+    // waiting for it leaves the user staring at nothing.
+    setIsStreaming(true)
+    setStreamingMessage('')
+    accumulatedContentRef.current = ''
+
     // Create optimistic user message to show immediately
     const optimisticUserMessage: AnonymousMessage = {
       id: `temp-${Date.now()}`,
@@ -156,6 +163,7 @@ export function useStreamingChat({
     if (!success) {
       onError?.('Failed to send message')
       setPendingUserMessage('')
+      setIsStreaming(false)
     }
 
     return success

@@ -4,13 +4,13 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Eye, EyeOff, Mail, Lock, User } from 'lucide-react'
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Alert } from '@/components/ui/Alert'
-import { LoadingSpinner } from '@/components/ui/LoadingScreen'
-import { useAuthStore } from '@/store/authStore'
-import { registerSchema, type RegisterFormData } from '@/lib/validators'
+import { FormField } from './FormField'
+import { useRegister } from '@/hooks/useAuth'
+import { signUpSchema, type SignUpFormData } from '@/lib/validators'
 import { ROUTES } from '@/lib/constants'
 import { cn } from '@/lib/utils'
 
@@ -20,14 +20,41 @@ interface RegisterFormProps {
   className?: string
 }
 
-export function RegisterForm({ onSuccess, redirectTo = ROUTES.DASHBOARD, className }: RegisterFormProps) {
+/** Scores a password 0–5 and maps it onto the reserved status colours. */
+function scorePassword(password: string) {
+  if (!password) return { percent: 0, label: '', color: 'var(--ink-faint)' }
+
+  let score = 0
+  if (password.length >= 8) score++
+  if (/[a-z]/.test(password)) score++
+  if (/[A-Z]/.test(password)) score++
+  if (/\d/.test(password)) score++
+  if (/[^a-zA-Z\d]/.test(password)) score++
+
+  const labels = ['Very weak', 'Weak', 'Fair', 'Good', 'Strong']
+  const colors = [
+    'var(--critical)',
+    'var(--critical)',
+    'var(--warning)',
+    'var(--serious)',
+    'var(--good)',
+  ]
+
+  return {
+    percent: (score / 5) * 100,
+    label: labels[score - 1] || '',
+    color: colors[score - 1] || 'var(--critical)',
+  }
+}
+
+export function RegisterForm({
+  onSuccess,
+  redirectTo = ROUTES.HOME,
+  className,
+}: RegisterFormProps) {
   const router = useRouter()
-  const registerUser = useAuthStore((state) => state.register)
-  const isLoading = useAuthStore((state) => state.isLoading)
-  const error = useAuthStore((state) => state.error)
-  const clearError = useAuthStore((state) => state.clearError)
+  const registerAccount = useRegister()
   const [showPassword, setShowPassword] = useState(false)
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
   const {
     register,
@@ -35,233 +62,114 @@ export function RegisterForm({ onSuccess, redirectTo = ROUTES.DASHBOARD, classNa
     formState: { errors, isSubmitting },
     reset,
     watch,
-  } = useForm<RegisterFormData>({
-    resolver: zodResolver(registerSchema),
-    defaultValues: {
-      email: '',
-      password: '',
-      confirmPassword: '',
-      username: '',
-    },
+  } = useForm<SignUpFormData>({
+    resolver: zodResolver(signUpSchema),
+    defaultValues: { email: '', password: '', confirmPassword: '' },
   })
 
   const password = watch('password')
+  const strength = scorePassword(password)
+  const pending = isSubmitting || registerAccount.isPending
 
-  const onSubmit = async (data: RegisterFormData) => {
+  const onSubmit = async (data: SignUpFormData) => {
     try {
-      clearError()
-      await registerUser(data.email, data.password, data.username)
-      
-      // Success callback or redirect
-      if (onSuccess) {
-        onSuccess()
-      } else {
-        router.push(redirectTo)
-      }
-      
+      await registerAccount.mutateAsync({ email: data.email, password: data.password })
+
+      if (onSuccess) onSuccess()
+      else router.push(redirectTo)
+
       reset()
     } catch (err) {
-      // Error is handled by useAuth hook
       console.error('Registration failed:', err)
     }
   }
 
-  const togglePasswordVisibility = () => {
-    setShowPassword(!showPassword)
-  }
-
-  const toggleConfirmPasswordVisibility = () => {
-    setShowConfirmPassword(!showConfirmPassword)
-  }
-
-  const getPasswordStrength = (password: string): { strength: number; label: string; color: string } => {
-    if (!password) return { strength: 0, label: '', color: '' }
-    
-    let strength = 0
-    if (password.length >= 8) strength++
-    if (/[a-z]/.test(password)) strength++
-    if (/[A-Z]/.test(password)) strength++
-    if (/\d/.test(password)) strength++
-    if (/[^a-zA-Z\d]/.test(password)) strength++
-
-    const labels = ['Very Weak', 'Weak', 'Fair', 'Good', 'Strong']
-    const colors = ['error', 'warning', 'warning', 'info', 'success']
-    
-    return {
-      strength: (strength / 5) * 100,
-      label: labels[strength - 1] || '',
-      color: colors[strength - 1] || 'error'
-    }
-  }
-
-  const passwordStrength = getPasswordStrength(password)
-
   return (
-    <form 
-      onSubmit={handleSubmit(onSubmit)} 
-      className={cn('space-y-6', className)}
-      noValidate
-    >
-      {error && (
-        <Alert variant="error" title="Registration Failed" description={error} />
+    <form onSubmit={handleSubmit(onSubmit)} className={cn('space-y-5', className)} noValidate>
+      {registerAccount.error && (
+        <Alert
+          variant="error"
+          title="Could not create account"
+          description={
+            registerAccount.error.message || 'That email may already be registered.'
+          }
+        />
       )}
 
-      <div className="space-y-4">
-        {/* Username Field */}
-        <div className="form-control">
-          <label className="label">
-            <span className="label-text font-medium">Username</span>
-          </label>
-          <Input
-            {...register('username')}
-            type="text"
-            placeholder="Choose a username"
-            startIcon={User}
-            error={errors.username?.message}
-            autoComplete="username"
-            disabled={isSubmitting || isLoading}
-          />
-          {errors.username && (
-            <label className="label">
-              <span className="label-text-alt text-error">{errors.username.message}</span>
-            </label>
-          )}
-        </div>
+      <FormField label="Email address" htmlFor="register-email">
+        <Input
+          {...register('email')}
+          id="register-email"
+          type="email"
+          placeholder="you@company.com"
+          startIcon={Mail}
+          error={errors.email?.message}
+          autoComplete="email"
+          disabled={pending}
+        />
+      </FormField>
 
-        {/* Email Field */}
-        <div className="form-control">
-          <label className="label">
-            <span className="label-text font-medium">Email Address</span>
-          </label>
-          <Input
-            {...register('email')}
-            type="email"
-            placeholder="Enter your email"
-            startIcon={Mail}
-            error={errors.email?.message}
-            autoComplete="email"
-            disabled={isSubmitting || isLoading}
-          />
-          {errors.email && (
-            <label className="label">
-              <span className="label-text-alt text-error">{errors.email.message}</span>
-            </label>
-          )}
-        </div>
+      <FormField
+        label="Password"
+        htmlFor="register-password"
+        hint={
+          <button
+            type="button"
+            onClick={() => setShowPassword((value) => !value)}
+            className="flex items-center gap-1 text-[12px] text-ink-faint transition-colors hover:text-ink-secondary"
+          >
+            {showPassword ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
+        }
+      >
+        <Input
+          {...register('password')}
+          id="register-password"
+          type={showPassword ? 'text' : 'password'}
+          placeholder="At least 8 characters"
+          startIcon={Lock}
+          error={errors.password?.message}
+          autoComplete="new-password"
+          disabled={pending}
+        />
 
-        {/* Password Field */}
-        <div className="form-control">
-          <label className="label">
-            <span className="label-text font-medium">Password</span>
-          </label>
-          <div className="relative">
-            <Input
-              {...register('password')}
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Create a password"
-              startIcon={Lock}
-              error={errors.password?.message}
-              autoComplete="new-password"
-              disabled={isSubmitting || isLoading}
-            />
-            <button
-              type="button"
-              onClick={togglePasswordVisibility}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/60 hover:text-base-content transition-colors"
-              disabled={isSubmitting || isLoading}
-            >
-              {showPassword ? (
-                <EyeOff className="h-4 w-4" />
-              ) : (
-                <Eye className="h-4 w-4" />
-              )}
-            </button>
-          </div>
-          
-          {/* Password Strength Indicator */}
-          {password && (
-            <div className="mt-2">
-              <div className="flex justify-between text-xs mb-1">
-                <span>Password Strength</span>
-                <span className={`text-${passwordStrength.color}`}>
-                  {passwordStrength.label}
-                </span>
-              </div>
-              <progress 
-                className={`progress progress-${passwordStrength.color} w-full h-2`}
-                value={passwordStrength.strength} 
-                max="100"
+        {password && (
+          <div className="mt-2">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-elevated">
+              <div
+                className="h-full rounded-full transition-[width,background-color] duration-300"
+                style={{ width: `${strength.percent}%`, background: strength.color }}
               />
             </div>
-          )}
-          
-          {errors.password && (
-            <label className="label">
-              <span className="label-text-alt text-error">{errors.password.message}</span>
-            </label>
-          )}
-        </div>
-
-        {/* Confirm Password Field */}
-        <div className="form-control">
-          <label className="label">
-            <span className="label-text font-medium">Confirm Password</span>
-          </label>
-          <div className="relative">
-            <Input
-              {...register('confirmPassword')}
-              type={showConfirmPassword ? 'text' : 'password'}
-              placeholder="Confirm your password"
-              startIcon={Lock}
-              error={errors.confirmPassword?.message}
-              autoComplete="new-password"
-              disabled={isSubmitting || isLoading}
-            />
-            <button
-              type="button"
-              onClick={toggleConfirmPasswordVisibility}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/60 hover:text-base-content transition-colors"
-              disabled={isSubmitting || isLoading}
-            >
-              {showConfirmPassword ? (
-                <EyeOff className="h-4 w-4" />
-              ) : (
-                <Eye className="h-4 w-4" />
-              )}
-            </button>
+            {/* The label carries the meaning — colour only reinforces it */}
+            <p className="mt-1 text-[11px]" style={{ color: strength.color }}>
+              {strength.label}
+            </p>
           </div>
-          {errors.confirmPassword && (
-            <label className="label">
-              <span className="label-text-alt text-error">{errors.confirmPassword.message}</span>
-            </label>
-          )}
-        </div>
-      </div>
+        )}
+      </FormField>
 
-      {/* Terms and Privacy */}
-      <div className="text-sm text-base-content/70">
-        By creating an account, you agree to our{' '}
-        <button type="button" className="link link-primary">
-          Terms of Service
-        </button>{' '}
-        and{' '}
-        <button type="button" className="link link-primary">
-          Privacy Policy
-        </button>
-        .
-      </div>
+      <FormField label="Confirm password" htmlFor="confirm-password">
+        <Input
+          {...register('confirmPassword')}
+          id="confirm-password"
+          type={showPassword ? 'text' : 'password'}
+          placeholder="Repeat your password"
+          startIcon={Lock}
+          error={errors.confirmPassword?.message}
+          autoComplete="new-password"
+          disabled={pending}
+        />
+      </FormField>
 
-      {/* Submit Button */}
-      <Button
-        type="submit"
-        variant="primary"
-        size="lg"
-        fullWidth
-        loading={isSubmitting || isLoading}
-        disabled={isSubmitting || isLoading}
-      >
-        Create Account
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={pending}>
+        Create account
       </Button>
+
+      <p className="text-center text-[11px] leading-relaxed text-ink-faint">
+        Your existing guest conversations move across to the new account.
+      </p>
     </form>
   )
 }

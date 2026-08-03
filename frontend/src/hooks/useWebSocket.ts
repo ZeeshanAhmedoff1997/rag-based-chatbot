@@ -29,7 +29,8 @@ export function useWebSocket({
   const [isConnected, setIsConnected] = useState(false)
   const [isConnecting, setIsConnecting] = useState(false)
   const wsRef = useRef<WebSocket | null>(null)
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout>()
+  // React 19 types require an explicit initial value for useRef
+  const reconnectTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined)
   const reconnectAttemptsRef = useRef(0)
   const maxReconnectAttempts = 5
   const currentSessionIdRef = useRef<string | null>(null)

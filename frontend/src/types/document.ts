@@ -52,8 +52,22 @@ export interface IngestTextRequest {
   content_type?: string
 }
 
+/**
+ * Mirrors the flat payload from `GET /admin/ingest/status/{id}` — the backend
+ * returns the fields at the top level, not nested under `document`.
+ */
 export interface DocumentStatusResponse {
-  document: Document
+  document_id: string
+  title: string
+  category?: string | null
+  status: string
+  created_at: string
+  indexed_at?: string | null
+  error_message?: string | null
+  total_chunks?: number | null
+  embedding_model?: string | null
+  chunking_strategy?: string | null
+  metadata?: Record<string, unknown>
 }
 
 // Document Management Types

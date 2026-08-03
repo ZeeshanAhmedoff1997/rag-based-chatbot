@@ -2,16 +2,19 @@ import { apiClient } from '../api'
 import { StorageService } from './storageService'
 import { TokenService } from './tokenService'
 import { API_ENDPOINTS } from '@/lib/constants'
-import {
-  LoginRequest,
-  RegisterRequest,
-  TokenResponse,
+import type { LoginRequest, RegisterRequest, TokenResponse } from '@/types/api'
+import type {
   User,
-  LoginResponse,
   ChangePasswordRequest,
   UpdateProfileRequest,
   ProfileUpdateResponse,
 } from '@/types/auth'
+
+/** Envelope this service expects from the auth endpoints. */
+interface LoginResponse {
+  user: User
+  tokens: TokenResponse
+}
 
 export class AuthService {
   private storageService: StorageService

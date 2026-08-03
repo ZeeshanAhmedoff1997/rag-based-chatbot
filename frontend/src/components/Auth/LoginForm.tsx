@@ -4,10 +4,11 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Eye, EyeOff, Mail, Lock } from 'lucide-react'
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Alert } from '@/components/ui/Alert'
+import { FormField } from './FormField'
 import { useLogin } from '@/hooks/useAuth'
 import { loginSchema, type LoginFormData } from '@/lib/validators'
 import { ROUTES } from '@/lib/constants'
@@ -31,148 +32,85 @@ export function LoginForm({ onSuccess, redirectTo = ROUTES.ADMIN, className }: L
     reset,
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
-    defaultValues: {
-      email: '',
-      password: '',
-    },
+    defaultValues: { email: '', password: '' },
   })
 
-  const onSubmit = async (data: LoginFormData, event?: React.BaseSyntheticEvent) => {
-    // Prevent default form submission
-    event?.preventDefault()
-    
+  const pending = isSubmitting || loginUser.isPending
+
+  const onSubmit = async (data: LoginFormData) => {
     try {
-      await loginUser.mutateAsync({
-        email: data.email,
-        password: data.password,
-      })
-      if (onSuccess) {
-        onSuccess()
-      } else {
-        router.push(redirectTo)
-      }
-      
+      await loginUser.mutateAsync({ email: data.email, password: data.password })
+
+      if (onSuccess) onSuccess()
+      else router.push(redirectTo)
+
       reset()
     } catch (err) {
       console.error('Login failed:', err)
     }
   }
 
-  const togglePasswordVisibility = (e: React.MouseEvent) => {
-    e.preventDefault()
-    setShowPassword(!showPassword)
-  }
-
-  const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    event.stopPropagation()
-    handleSubmit(onSubmit)(event)
-  }
-
   return (
-    <form 
-      onSubmit={handleFormSubmit}
-      className={cn('space-y-6', className)}
-      noValidate
-    >
+    <form onSubmit={handleSubmit(onSubmit)} className={cn('space-y-5', className)} noValidate>
       {loginUser.error && (
-        <Alert 
-          variant="error" 
-          title="Login Failed" 
-          description={loginUser.error.message || 'An error occurred during login'} 
+        <Alert
+          variant="error"
+          title="Could not sign in"
+          description={loginUser.error.message || 'Check your email and password, then try again.'}
         />
       )}
 
-      <div className="space-y-4">
-        {/* Email Field */}
-        <div className="form-control">
-          <label className="label">
-            <span className="label-text font-medium">Email Address</span>
-          </label>
-          <Input
-            {...register('email')}
-            type="email"
-            placeholder="Enter your email"
-            startIcon={Mail}
-            error={errors.email?.message}
-            autoComplete="email"
-            disabled={isSubmitting || loginUser.isPending}
-          />
-          {errors.email && (
-            <label className="label">
-              <span className="label-text-alt text-error">{errors.email.message}</span>
-            </label>
-          )}
-        </div>
+      <FormField label="Email address" htmlFor="email">
+        <Input
+          {...register('email')}
+          id="email"
+          type="email"
+          placeholder="you@company.com"
+          startIcon={Mail}
+          error={errors.email?.message}
+          autoComplete="email"
+          disabled={pending}
+        />
+      </FormField>
 
-        {/* Password Field */}
-        <div className="form-control">
-          <label className="label">
-            <span className="label-text font-medium">Password</span>
-          </label>
-          <div className="relative">
-            <Input
-              {...register('password')}
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Enter your password"
-              startIcon={Lock}
-              error={errors.password?.message}
-              autoComplete="current-password"
-              disabled={isSubmitting || loginUser.isPending}
-            />
-            <button
-              type="button"
-              onClick={togglePasswordVisibility}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/60 hover:text-base-content transition-colors"
-              disabled={isSubmitting || loginUser.isPending}
-            >
-              {showPassword ? (
-                <EyeOff className="h-4 w-4" />
-              ) : (
-                <Eye className="h-4 w-4" />
-              )}
-            </button>
-          </div>
-          {errors.password && (
-            <label className="label">
-              <span className="label-text-alt text-error">{errors.password.message}</span>
-            </label>
-          )}
-        </div>
-      </div>
-
-      {/* Forgot Password Link */}
-      <div className="text-right">
-        <button
-          type="button"
-          className="link link-primary text-sm"
-          onClick={(e) => {
-            e.preventDefault()
-            // TODO: Implement forgot password
-            console.log('Forgot password clicked')
-          }}
-        >
-          Forgot your password?
-        </button>
-      </div>
-
-      {/* Submit Button */}
-      <Button
-        type="submit"
-        variant="primary"
-        size="lg"
-        fullWidth
-        loading={isSubmitting || loginUser.isPending}
-        disabled={isSubmitting || loginUser.isPending}
+      <FormField
+        label="Password"
+        htmlFor="password"
+        hint={
+          <button
+            type="button"
+            onClick={() => setShowPassword((value) => !value)}
+            className="flex items-center gap-1 text-[12px] text-ink-faint transition-colors hover:text-ink-secondary"
+          >
+            {showPassword ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
+        }
       >
-        Sign In
+        <Input
+          {...register('password')}
+          id="password"
+          type={showPassword ? 'text' : 'password'}
+          placeholder="••••••••"
+          startIcon={Lock}
+          error={errors.password?.message}
+          autoComplete="current-password"
+          disabled={pending}
+        />
+      </FormField>
+
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={pending}>
+        Sign in
       </Button>
 
-      {/* Demo Credentials (for development) */}
       {process.env.NODE_ENV === 'development' && (
-        <div className="mt-4 p-3 bg-base-200 rounded-lg">
-          <p className="text-xs text-base-content/70 mb-2">Demo Credentials:</p>
-          <p className="text-xs font-mono">admin@eloquent.ai / password123</p>
+        <div className="rounded-xl border border-hairline bg-elevated/50 px-3.5 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-[0.07em] text-ink-faint">
+            Development
+          </p>
+          <p className="mt-1.5 font-mono text-[12px] text-ink-secondary">
+            admin@company.com / admin123
+          </p>
         </div>
       )}
     </form>

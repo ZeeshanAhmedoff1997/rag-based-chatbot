@@ -2,9 +2,11 @@
 
 import { ReactNode } from 'react'
 import Link from 'next/link'
-import { Bot, Sparkles } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/Card'
-import { APP_CONFIG } from '@/lib/constants'
+import { motion } from 'framer-motion'
+import { ArrowLeft } from 'lucide-react'
+import { Aurora } from '@/components/ui/Aurora'
+import { Logo, Wordmark } from '@/components/ui/Logo'
+import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { cn } from '@/lib/utils'
 
 interface AuthLayoutProps {
@@ -19,88 +21,59 @@ interface AuthLayoutProps {
   className?: string
 }
 
-export function AuthLayout({ 
-  children, 
-  title, 
-  subtitle, 
-  footerText, 
+export function AuthLayout({
+  children,
+  title,
+  subtitle,
+  footerText,
   footerLink,
-  className 
+  className,
 }: AuthLayoutProps) {
   return (
-    <div className={cn('min-h-screen bg-gradient-to-br from-primary/5 via-base-100 to-secondary/5', className)}>
-      <div className="container mx-auto px-4 py-8">
-        <div className="flex min-h-screen items-center justify-center">
-          <div className="w-full max-w-md space-y-8">
-            {/* Header */}
-            <div className="text-center">
-              {/* Logo */}
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 mb-6">
-                <Bot className="h-8 w-8 text-primary" />
-              </div>
-              
-              {/* App Name */}
-              <div className="flex items-center justify-center gap-2 mb-4">
-                <h1 className="text-2xl font-bold text-base-content">
-                  {APP_CONFIG.NAME}
-                </h1>
-                <Sparkles className="h-5 w-5 text-primary" />
-              </div>
-              
-              {/* Title and Subtitle */}
-              <h2 className="text-xl font-semibold text-base-content mb-2">
-                {title}
-              </h2>
-              <p className="text-base-content/70">
-                {subtitle}
-              </p>
-            </div>
+    <div className={cn('aurora-field min-h-screen bg-canvas', className)}>
+      <Aurora />
 
-            {/* Auth Form Card */}
-            <Card shadow="lg" className="border border-base-300">
-              <CardContent className="p-8">
-                {children}
-              </CardContent>
-            </Card>
+      <header className="flex items-center justify-between px-5 py-4">
+        <Link href="/" className="flex items-center gap-2.5">
+          <Logo size={30} />
+          <Wordmark />
+        </Link>
+        <ThemeToggle />
+      </header>
 
-            {/* Footer */}
-            <div className="text-center">
-              <p className="text-sm text-base-content/70">
-                {footerText}{' '}
-                <Link 
-                  href={footerLink.href}
-                  className="link link-primary font-medium"
-                >
-                  {footerLink.text}
-                </Link>
-              </p>
-            </div>
-
-            {/* Features */}
-            <div className="grid grid-cols-1 gap-4 text-center">
-              <div className="space-y-2">
-                <h3 className="text-sm font-medium text-base-content/80">
-                  Powered by Advanced AI
-                </h3>
-                <div className="flex justify-center space-x-6 text-xs text-base-content/60">
-                  <span className="flex items-center gap-1">
-                    <div className="h-2 w-2 rounded-full bg-success"></div>
-                    RAG Technology
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <div className="h-2 w-2 rounded-full bg-info"></div>
-                    Real-time Chat
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <div className="h-2 w-2 rounded-full bg-warning"></div>
-                    Smart Responses
-                  </span>
-                </div>
-              </div>
-            </div>
+      <main className="grid min-h-[calc(100vh-72px)] place-items-center px-5 pb-16">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-[400px]"
+        >
+          <div className="mb-7 text-center">
+            <h1 className="display text-[30px] text-ink">{title}</h1>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-muted">{subtitle}</p>
           </div>
-        </div>
-      </div>
+
+          <div className="panel edge-light rounded-[var(--radius-panel)] p-7">{children}</div>
+
+          <p className="mt-5 text-center text-[13px] text-ink-muted">
+            {footerText}{' '}
+            <Link
+              href={footerLink.href}
+              className="font-medium text-accent-ink transition-colors hover:text-accent"
+            >
+              {footerLink.text}
+            </Link>
+          </p>
+
+          <Link
+            href="/"
+            className="mt-6 flex items-center justify-center gap-1.5 text-[12px] text-ink-faint transition-colors hover:text-ink-secondary"
+          >
+            <ArrowLeft className="h-3 w-3" />
+            Continue without an account
+          </Link>
+        </motion.div>
+      </main>
     </div>
   )
 }

@@ -1,6 +1,7 @@
-"use client"
+'use client'
 
-import { useState, Suspense, useCallback } from 'react'
+import { Suspense, useCallback, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { useAuthContext } from '@/providers/AuthProvider'
 import { useChat } from '@/hooks/useChat'
 import { useStreamingChat } from '@/hooks/useStreamingChat'
@@ -8,9 +9,11 @@ import { ChatHeader } from './ChatHeader'
 import { ChatSidebar } from './ChatSidebar'
 import { ChatMessages } from './ChatMessages'
 import { ChatInput } from './ChatInput'
+import { Aurora } from '@/components/ui/Aurora'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import type { AnonymousMessage } from '@/types/api'
+import { cn } from '@/lib/utils'
 
 interface ChatLayoutProps {
   className?: string
@@ -19,18 +22,15 @@ interface ChatLayoutProps {
 export function ChatLayout({ className = '' }: ChatLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
-  // Auth context for user and session management
   const {
     user,
     sessions: allSessions,
     isLoading: isInitializing,
     isInitialized: isReady,
-    error: authError,
     currentSessionId,
     setCurrentSession,
   } = useAuthContext()
 
-  // Chat hook for current session (React Query handles all data fetching)
   const {
     messages,
     hasMoreMessages,
@@ -41,13 +41,11 @@ export function ChatLayout({ className = '' }: ChatLayoutProps) {
     createSession,
     loadMoreMessages,
     sendError,
-    refetchHistory
+    refetchHistory,
   } = useChat(currentSessionId || undefined)
 
-  // State for optimistic user message
   const [optimisticUserMessage, setOptimisticUserMessage] = useState<AnonymousMessage | null>(null)
 
-  // Streaming chat hook for WebSocket-based streaming
   const {
     sendStreamingMessage,
     streamingMessage,
@@ -56,34 +54,23 @@ export function ChatLayout({ className = '' }: ChatLayoutProps) {
   } = useStreamingChat({
     sessionId: currentSessionId,
     onUserMessageSent: useCallback((message: AnonymousMessage) => {
-      console.log('User message sent:', message.id)
-      // Show user message immediately
       setOptimisticUserMessage(message)
     }, []),
-    onMessageComplete: useCallback((message: AnonymousMessage) => {
-      console.log('Message streaming complete:', message.id)
-      // Clear optimistic message and refetch history
+    onMessageComplete: useCallback(() => {
       setOptimisticUserMessage(null)
       refetchHistory()
     }, [refetchHistory]),
     onError: useCallback((error: string) => {
       console.error('Streaming error:', error)
       setOptimisticUserMessage(null)
-    }, [])
+    }, []),
   })
 
-  // Placeholder pagination functions for sessions (to be implemented)
-  const fetchNextSessions = () => {}
-  const hasMoreSessions = false
-  const isLoadingMoreSessions = false
-
-  // Handle session selection
   const handleSessionSelect = (sessionId: string) => {
     setCurrentSession(sessionId)
-    setSidebarOpen(false) // Close sidebar on mobile after selection
+    setSidebarOpen(false)
   }
 
-  // Handle new session creation
   const handleNewSession = async () => {
     try {
       const newSessionId = await createSession('New Conversation')
@@ -94,16 +81,13 @@ export function ChatLayout({ className = '' }: ChatLayoutProps) {
     }
   }
 
-  // Handle message sending with streaming
   const handleSendMessage = async (text: string) => {
     if (!currentSessionId) return
-    
+
     try {
-      // Use WebSocket streaming if connected, otherwise fall back to regular API
       if (isWebSocketConnected) {
         sendStreamingMessage(text, 8)
       } else {
-        console.warn('WebSocket not connected, falling back to regular API')
         await sendMessage(text)
       }
     } catch (error) {
@@ -111,80 +95,98 @@ export function ChatLayout({ className = '' }: ChatLayoutProps) {
     }
   }
 
-  // Show loading state during initialization
   if (!isReady) {
     return (
-      <div className="flex h-screen items-center justify-center bg-gray-50">
-        <div className="text-center card-clean spacing-content">
+      <div className="aurora-field grid h-screen place-items-center bg-canvas">
+        <Aurora />
+        <div className="flex flex-col items-center gap-3">
           <LoadingSpinner size="lg" />
-          <h2 className="mt-6 text-xl font-semibold text-gray-900">
-            {isInitializing ? 'Initializing your AI assistant...' : 'Loading...'}
-          </h2>
-          <p className="mt-2 text-gray-600">Please wait while we set up your conversation</p>
+          <p className="text-[13px] text-ink-muted">
+            {isInitializing ? 'Setting up your assistant…' : 'Loading…'}
+          </p>
         </div>
       </div>
     )
   }
 
-  const currentSession = allSessions.find(s => s.id === currentSessionId)
+  const currentSession = allSessions.find((session) => session.id === currentSessionId)
 
-  // Combine regular messages with optimistic user message
-  const displayMessages = optimisticUserMessage 
+  const displayMessages = optimisticUserMessage
     ? [...messages, optimisticUserMessage]
     : messages
 
   return (
-    <div className={`flex h-screen bg-gray-50 ${className}`}>
-      {/* Sidebar */}
-      <div className={`
-        ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
-        fixed inset-y-0 left-0 z-50 w-80 bg-white border-r border-gray-200 transition-transform duration-300 ease-in-out
-        lg:relative lg:translate-x-0 lg:z-auto shadow-lg
-      `}>
-        <ErrorBoundary fallback={<div className="p-4 text-error">Sidebar error</div>}>
-          <Suspense fallback={<div className="p-4"><LoadingSpinner /></div>}>
+    <div className={cn('aurora-field flex h-screen overflow-hidden bg-canvas', className)}>
+      <Aurora />
+
+      {/* Sidebar — static from lg up, an overlay drawer below it */}
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 w-[272px] border-r border-hairline backdrop-blur-xl',
+          'transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          'lg:relative lg:z-auto lg:translate-x-0',
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        )}
+      >
+        <ErrorBoundary fallback={<div className="p-4 text-sm text-ink-muted">Sidebar failed</div>}>
+          <Suspense
+            fallback={
+              <div className="grid h-full place-items-center">
+                <LoadingSpinner />
+              </div>
+            }
+          >
             <ChatSidebar
               sessions={allSessions}
               currentSessionId={currentSessionId}
               onSessionSelect={handleSessionSelect}
               onNewSession={handleNewSession}
-              onLoadMore={fetchNextSessions}
-              hasMore={hasMoreSessions}
-              isLoadingMore={isLoadingMoreSessions}
+              onLoadMore={() => {}}
+              hasMore={false}
+              isLoadingMore={false}
               onClose={() => setSidebarOpen(false)}
+              user={user}
             />
           </Suspense>
         </ErrorBoundary>
-      </div>
+      </aside>
 
-      {/* Overlay for mobile */}
-      {sidebarOpen && (
-        <div 
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+      <AnimatePresence>
+        {sidebarOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setSidebarOpen(false)}
+            className="fixed inset-0 z-40 bg-overlay backdrop-blur-sm lg:hidden"
+          />
+        )}
+      </AnimatePresence>
 
-      {/* Main Chat Area */}
-      <div className="flex flex-1 flex-col min-w-0 bg-white">
-        {/* Header */}
-        <ErrorBoundary fallback={<div className="p-4 text-error">Header error</div>}>
+      {/* Conversation column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <ErrorBoundary fallback={<div className="p-4 text-sm text-ink-muted">Header failed</div>}>
           <ChatHeader
             user={user}
             currentSession={currentSession}
             onMenuClick={() => setSidebarOpen(true)}
             onNewSession={handleNewSession}
+            isConnected={isWebSocketConnected}
           />
         </ErrorBoundary>
 
-        {/* Messages Area */}
-        <div className="flex-1 flex flex-col min-h-0">
-          <ErrorBoundary fallback={<div className="p-4 text-error">Messages error</div>}>
-            <Suspense fallback={
-              <div className="flex-1 flex items-center justify-center">
-                <LoadingSpinner size="lg" />
-              </div>
-            }>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <ErrorBoundary
+            fallback={<div className="p-4 text-sm text-ink-muted">Messages failed</div>}
+          >
+            <Suspense
+              fallback={
+                <div className="grid flex-1 place-items-center">
+                  <LoadingSpinner size="lg" />
+                </div>
+              }
+            >
               <ChatMessages
                 messages={displayMessages}
                 isLoading={isLoadingHistory}
@@ -194,16 +196,18 @@ export function ChatLayout({ className = '' }: ChatLayoutProps) {
                 currentSession={currentSession}
                 streamingMessage={streamingMessage}
                 isStreaming={isStreaming}
+                isPending={isSendingMessage}
+                onSuggestionSelect={handleSendMessage}
               />
             </Suspense>
           </ErrorBoundary>
 
-          {/* Input Area */}
-          <ErrorBoundary fallback={<div className="p-4 text-error">Input error</div>}>
+          <ErrorBoundary fallback={<div className="p-4 text-sm text-ink-muted">Composer failed</div>}>
             <ChatInput
               onSendMessage={handleSendMessage}
-              disabled={!currentSessionId || isSendingMessage}
+              disabled={!currentSessionId || isSendingMessage || isStreaming}
               isLoading={isSendingMessage}
+              isStreaming={isStreaming}
               error={sendError?.message}
             />
           </ErrorBoundary>

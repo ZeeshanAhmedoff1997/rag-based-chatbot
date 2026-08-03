@@ -1,80 +1,216 @@
 'use client'
 
-import { AdminDocumentUpload } from '@/components/Admin/AdminDocumentUpload'
-import { useAuthContext } from '@/providers/AuthProvider'
-import { Button } from '@/components/ui/Button'
-import { LogOut, MessageCircle } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import {
+  AlertCircle,
+  Boxes,
+  FileStack,
+  Layers,
+  MessagesSquare,
+  Upload,
+  Users,
+} from 'lucide-react'
+import { AdminGuard } from '@/components/Admin/AdminGuard'
+import { AdminShell } from '@/components/Admin/AdminShell'
+import { StatTile } from '@/components/Admin/StatTile'
+import { DocumentsTable } from '@/components/Admin/DocumentsTable'
+import { AreaTrend } from '@/components/charts/AreaTrend'
+import { StatusBreakdown } from '@/components/charts/StatusBreakdown'
+import { CategoryBars } from '@/components/charts/CategoryBars'
+import { Card } from '@/components/ui/Card'
+import { Alert } from '@/components/ui/Alert'
+import { useAdminDocuments, useAdminStats } from '@/hooks/useAdminDashboard'
 
-export default function AdminIngestPage() {
-  const { logout, user } = useAuthContext()
-  const router = useRouter()
+function DashboardContent() {
+  const { data: stats, isLoading, isFetching, error } = useAdminStats(14)
+  const { data: documentPage, isLoading: documentsLoading, isFetching: documentsFetching } =
+    useAdminDocuments(1, 6)
 
-  const handleLogout = () => {
-    logout()
-    router.push('/') // Redirect to chat interface
-  }
+  const conversations = stats?.conversations
+  const messageActivity = stats?.messageActivity ?? []
+  const ingestActivity = stats?.recentActivity ?? []
 
-  const handleGoToChat = () => {
-    router.push('/') // Go to chat without logging out
-  }
+  const categories = Object.entries(stats?.categoryCounts ?? {}).map(([label, value]) => ({
+    label,
+    value,
+  }))
+
+  const messagesTrend = messageActivity.map((point) => point.user + point.bot)
+  const sessionsTrend = messageActivity.map((point) => point.sessions)
+  const uploadsTrend = ingestActivity.map((point) => point.uploaded)
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-900 dark:to-blue-900">
-      {/* Header with logout */}
-      <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm border-b border-gray-200 dark:border-gray-700">
-        <div className="container mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-                Admin Panel
-              </h1>
-              {user && (
-                <div className="text-sm text-gray-600 dark:text-gray-400">
-                  Welcome, {user.is_admin ? 'Admin' : 'User'}
-                </div>
-              )}
-            </div>
-            
-            <div className="flex items-center space-x-3 gap-4">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleGoToChat}
-                className="flex items-center space-x-2"
+    <AdminShell
+      title="Overview"
+      description="Knowledge base health and conversation activity"
+      actions={
+        <Link
+          href="/admin/ingest"
+          className="inline-flex h-9 items-center gap-2 rounded-xl bg-accent px-3.5 text-[13px] font-medium text-accent-contrast transition-[filter] hover:brightness-110"
+        >
+          <Upload className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Upload</span>
+        </Link>
+      }
+    >
+      <div className="mx-auto w-full max-w-[1240px] space-y-5">
+        {error && (
+          <Alert
+            variant="error"
+            title="Could not load dashboard data"
+            description={
+              error instanceof Error
+                ? error.message
+                : 'The admin statistics endpoint did not respond.'
+            }
+          />
+        )}
+
+        {/* KPI row — headline numbers are stat tiles, not one-bar charts */}
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatTile
+            label="Documents"
+            value={stats?.totalDocuments ?? 0}
+            icon={FileStack}
+            hint={`${stats?.indexedDocuments ?? 0} indexed`}
+            trend={uploadsTrend}
+            trendColor="var(--series-1)"
+            loading={isLoading}
+          />
+          <StatTile
+            label="Chunks indexed"
+            value={stats?.totalChunks ?? 0}
+            icon={Layers}
+            hint={
+              stats?.indexHealth.avgChunksPerDocument
+                ? `${stats.indexHealth.avgChunksPerDocument} avg per document`
+                : 'Awaiting first ingest'
+            }
+            loading={isLoading}
+          />
+          <StatTile
+            label="Conversations"
+            value={conversations?.totalSessions ?? 0}
+            icon={MessagesSquare}
+            hint={`${conversations?.avgMessagesPerSession ?? 0} messages each on average`}
+            trend={sessionsTrend}
+            trendColor="var(--series-2)"
+            loading={isLoading}
+          />
+          <StatTile
+            label="Messages"
+            value={conversations?.totalMessages ?? 0}
+            icon={Boxes}
+            hint={`${conversations?.userMessages ?? 0} from people`}
+            trend={messagesTrend}
+            trendColor="var(--series-1)"
+            loading={isLoading}
+          />
+        </div>
+
+        {/* Trend + ingestion state */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card
+            title="Conversation volume"
+            subtitle="Messages exchanged over the last 14 days"
+            className="lg:col-span-2"
+          >
+            {messageActivity.length > 0 ? (
+              <AreaTrend
+                data={messageActivity as never}
+                series={[
+                  { key: 'user', label: 'From people', color: 'var(--series-1)' },
+                  { key: 'bot', label: 'From assistant', color: 'var(--series-2)' },
+                ]}
+              />
+            ) : (
+              <div className="grid h-[220px] place-items-center text-[13px] text-ink-muted">
+                No conversation activity yet
+              </div>
+            )}
+          </Card>
+
+          <Card title="Ingestion state" subtitle="Where documents sit in the pipeline">
+            <StatusBreakdown
+              indexed={stats?.indexedDocuments ?? 0}
+              processing={stats?.processingDocuments ?? 0}
+              pending={stats?.pendingDocuments ?? 0}
+              failed={stats?.failedDocuments ?? 0}
+            />
+          </Card>
+        </div>
+
+        {/* Documents + categories */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card
+            title="Recent documents"
+            subtitle={`${documentPage?.total ?? 0} in the knowledge base`}
+            className="lg:col-span-2"
+            actions={
+              <Link
+                href="/admin/ingest"
+                className="text-[12px] text-ink-muted transition-colors hover:text-ink"
               >
-                <MessageCircle className="h-4 w-4" />
-                <span>Go to Chat</span>
-              </Button>
-              
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleLogout}
-                className="flex items-center space-x-2 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900/20"
-              >
-                <LogOut className="h-4 w-4" />
-                <span>Logout</span>
-              </Button>
-            </div>
+                Manage
+              </Link>
+            }
+          >
+            <DocumentsTable
+              documents={documentPage?.documents ?? []}
+              loading={documentsLoading}
+              isRefreshing={documentsFetching && !documentsLoading}
+            />
+          </Card>
+
+          <div className="space-y-4">
+            <Card title="Categories" subtitle="Documents per category">
+              <CategoryBars data={categories} emptyMessage="No documents categorised yet" />
+            </Card>
+
+            <Card title="Audience" subtitle="Who is using the assistant">
+              <ul className="space-y-2.5">
+                <li className="flex items-center justify-between text-[13px]">
+                  <span className="flex items-center gap-2 text-ink-secondary">
+                    <Users className="h-3.5 w-3.5 text-ink-faint" />
+                    Registered
+                  </span>
+                  <span className="tnum font-medium text-ink">{stats?.users.registered ?? 0}</span>
+                </li>
+                <li className="flex items-center justify-between text-[13px]">
+                  <span className="flex items-center gap-2 text-ink-secondary">
+                    <Users className="h-3.5 w-3.5 text-ink-faint" />
+                    Guests
+                  </span>
+                  <span className="tnum font-medium text-ink">{stats?.users.anonymous ?? 0}</span>
+                </li>
+                {(stats?.failedDocuments ?? 0) > 0 && (
+                  <li className="flex items-center justify-between border-t border-hairline pt-2.5 text-[13px]">
+                    <span className="flex items-center gap-2" style={{ color: 'var(--critical)' }}>
+                      <AlertCircle className="h-3.5 w-3.5" />
+                      Failed ingests
+                    </span>
+                    <span className="tnum font-medium" style={{ color: 'var(--critical)' }}>
+                      {stats?.failedDocuments}
+                    </span>
+                  </li>
+                )}
+              </ul>
+            </Card>
           </div>
         </div>
-      </div>
 
-      {/* Main content */}
-      <div className="container mx-auto px-6 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-            Document Management
-          </h1>
-          <p className="text-slate-600 dark:text-slate-300 mt-2">
-            Upload and manage documents for the RAG knowledge base
-          </p>
-        </div>
-        
-        <AdminDocumentUpload />
+        <p className="pb-2 text-center text-[11px] text-ink-faint">
+          {isFetching ? 'Refreshing…' : 'Updates every 30 seconds'}
+        </p>
       </div>
-    </div>
+    </AdminShell>
   )
 }
 
+export default function AdminDashboardPage() {
+  return (
+    <AdminGuard>
+      <DashboardContent />
+    </AdminGuard>
+  )
+}

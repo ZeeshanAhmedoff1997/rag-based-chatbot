@@ -1,12 +1,13 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDropzone } from 'react-dropzone'
-import { Upload, FileText, CheckCircle, XCircle, Clock } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
+import { useQueryClient } from '@tanstack/react-query'
+import { CloudUpload, FileText, X } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
-import { Alert } from '@/components/ui/Alert'
+import { StatusBadge } from '@/components/ui/Badge'
 import { ingestService } from '@/services/ingestService'
+import { cn, formatFileSize } from '@/lib/utils'
 
 interface UploadedFile {
   id: string
@@ -17,307 +18,210 @@ interface UploadedFile {
   documentId?: string
 }
 
+const POLL_INTERVAL_MS = 4000
+const MAX_POLL_ATTEMPTS = 75 // ~5 minutes
+
 export function AdminDocumentUpload() {
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([])
   const [isUploading, setIsUploading] = useState(false)
+  const queryClient = useQueryClient()
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
 
-  const onDrop = useCallback(async (acceptedFiles: File[]) => {
-    if (acceptedFiles.length === 0) return
-
-    setIsUploading(true)
-
-    // Add files to state with uploading status
-    const newFiles: UploadedFile[] = acceptedFiles.map(file => ({
-      id: Math.random().toString(36).substr(2, 9),
-      file,
-      status: 'uploading',
-      progress: 0,
-    }))
-
-    setUploadedFiles(prev => [...prev, ...newFiles])
-
-    // Upload each file
-    for (const fileData of newFiles) {
-      try {
-        // Update progress during upload
-        const documentId = await ingestService.uploadFile(
-          fileData.file,
-          'general', // Default category
-          (progress) => {
-            setUploadedFiles(prev =>
-              prev.map(f =>
-                f.id === fileData.id
-                  ? { ...f, progress: Math.round(progress) }
-                  : f
-              )
-            )
-          }
-        )
-
-        // Mark as processing
-        setUploadedFiles(prev =>
-          prev.map(f =>
-            f.id === fileData.id
-              ? { ...f, status: 'processing', documentId, progress: 100 }
-              : f
-          )
-        )
-
-        // Poll the backend for actual processing status
-        pollDocumentStatus(documentId, fileData.id)
-
-      } catch (error) {
-        console.error('Upload failed:', error)
-        setUploadedFiles(prev =>
-          prev.map(f =>
-            f.id === fileData.id
-              ? { 
-                  ...f, 
-                  status: 'error', 
-                  error: error instanceof Error ? error.message : 'Upload failed' 
-                }
-              : f
-          )
-        )
-      }
-    }
-
-    setIsUploading(false)
+  // Any poll still in flight when this unmounts must not keep firing
+  useEffect(() => {
+    const pending = timers.current
+    return () => pending.forEach(clearTimeout)
   }, [])
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+  const patchFile = useCallback((id: string, patch: Partial<UploadedFile>) => {
+    setUploadedFiles((files) => files.map((f) => (f.id === id ? { ...f, ...patch } : f)))
+  }, [])
+
+  const pollDocumentStatus = useCallback(
+    (documentId: string, fileId: string, attempt = 0) => {
+      const timer = setTimeout(async () => {
+        try {
+          const response = await ingestService.getDocument(documentId)
+
+          if (response.status === 'indexed') {
+            patchFile(fileId, { status: 'completed' })
+            queryClient.invalidateQueries({ queryKey: ['admin'] })
+            return
+          }
+
+          if (response.status === 'failed') {
+            patchFile(fileId, {
+              status: 'error',
+              error: response.error_message || 'Processing failed',
+            })
+            queryClient.invalidateQueries({ queryKey: ['admin'] })
+            return
+          }
+
+          if (attempt < MAX_POLL_ATTEMPTS) {
+            pollDocumentStatus(documentId, fileId, attempt + 1)
+          } else {
+            patchFile(fileId, {
+              status: 'error',
+              error: 'Timed out waiting for indexing — check the worker logs',
+            })
+          }
+        } catch {
+          if (attempt < MAX_POLL_ATTEMPTS) {
+            pollDocumentStatus(documentId, fileId, attempt + 1)
+          } else {
+            patchFile(fileId, { status: 'error', error: 'Could not read processing status' })
+          }
+        }
+      }, POLL_INTERVAL_MS)
+
+      timers.current.push(timer)
+    },
+    [patchFile, queryClient]
+  )
+
+  const onDrop = useCallback(
+    async (acceptedFiles: File[]) => {
+      if (acceptedFiles.length === 0) return
+
+      setIsUploading(true)
+
+      const newFiles: UploadedFile[] = acceptedFiles.map((file) => ({
+        id: `${Date.now()}-${file.name}`,
+        file,
+        status: 'uploading',
+        progress: 0,
+      }))
+
+      setUploadedFiles((files) => [...files, ...newFiles])
+
+      for (const entry of newFiles) {
+        try {
+          const documentId = await ingestService.uploadFile(entry.file, 'general', (progress) =>
+            patchFile(entry.id, { progress: Math.round(progress) })
+          )
+
+          patchFile(entry.id, { status: 'processing', documentId, progress: 100 })
+          queryClient.invalidateQueries({ queryKey: ['admin'] })
+          pollDocumentStatus(documentId, entry.id)
+        } catch (error) {
+          patchFile(entry.id, {
+            status: 'error',
+            error: error instanceof Error ? error.message : 'Upload failed',
+          })
+        }
+      }
+
+      setIsUploading(false)
+    },
+    [patchFile, pollDocumentStatus, queryClient]
+  )
+
+  const { getRootProps, getInputProps, isDragActive, isDragReject } = useDropzone({
     onDrop,
     accept: {
       'application/pdf': ['.pdf'],
       'text/plain': ['.txt'],
+      'text/markdown': ['.md'],
       'application/msword': ['.doc'],
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
     },
-    maxSize: 50 * 1024 * 1024, // 50MB
+    maxSize: 50 * 1024 * 1024,
     disabled: isUploading,
   })
 
   const removeFile = (id: string) => {
-    setUploadedFiles(prev => prev.filter(f => f.id !== id))
-  }
-
-  const pollDocumentStatus = async (documentId: string, fileId: string) => {
-    const maxAttempts = 60 // 5 minutes max (60 * 5 seconds)
-    let attempts = 0
-
-    // const poll = async () => {
-    //   try {
-    //     attempts++
-    //     const response = await ingestService.getDocument(documentId)
-        
-    //     if (response.document.status === 'indexed') {
-    //       // Document is ready
-    //       setUploadedFiles(prev =>
-    //         prev.map(f =>
-    //           f.id === fileId
-    //             ? { ...f, status: 'completed' }
-    //             : f
-    //         )
-    //       )
-    //     } else if (response.document.status === 'failed') {
-    //       // Document processing failed
-    //       setUploadedFiles(prev =>
-    //         prev.map(f =>
-    //           f.id === fileId
-    //             ? { 
-    //                 ...f, 
-    //                 status: 'error', 
-    //                 error: response.document.error_message || 'Processing failed' 
-    //               }
-    //             : f
-    //         )
-    //       )
-    //     } else if (attempts < maxAttempts) {
-    //       // Still processing, poll again in 5 seconds
-    //       setTimeout(poll, 5000)
-    //     } else {
-    //       // Timeout - mark as error
-    //       setUploadedFiles(prev =>
-    //         prev.map(f =>
-    //           f.id === fileId
-    //             ? { 
-    //                 ...f, 
-    //                 status: 'error', 
-    //                 error: 'Processing timeout - please check document status manually' 
-    //               }
-    //             : f
-    //         )
-    //       )
-    //     }
-    //   } catch (error) {
-    //     console.error('Error polling document status:', error)
-    //     if (attempts < maxAttempts) {
-    //       // Retry on error
-    //       setTimeout(poll, 5000)
-    //     } else {
-    //       setUploadedFiles(prev =>
-    //         prev.map(f =>
-    //           f.id === fileId
-    //             ? { 
-    //                 ...f, 
-    //                 status: 'error', 
-    //                 error: 'Failed to check processing status' 
-    //               }
-    //             : f
-    //         )
-    //       )
-    //     }
-    //   }
-    // }
-
-    // Start polling after a 2-second delay to give processing time to start
-    // setTimeout(poll, 2000)
-  }
-
-  const getStatusIcon = (status: UploadedFile['status']) => {
-    switch (status) {
-      case 'uploading':
-        return <Clock className="h-5 w-5 text-blue-500 animate-spin" />
-      case 'processing':
-        return <Clock className="h-5 w-5 text-yellow-500 animate-pulse" />
-      case 'completed':
-        return <CheckCircle className="h-5 w-5 text-green-500" />
-      case 'error':
-        return <XCircle className="h-5 w-5 text-red-500" />
-    }
-  }
-
-  const getStatusText = (status: UploadedFile['status']) => {
-    switch (status) {
-      case 'uploading':
-        return 'Uploading to S3...'
-      case 'processing':
-        return 'Processing document (chunking, embedding, indexing)...'
-      case 'completed':
-        return 'Indexed and ready for queries ✓'
-      case 'error':
-        return 'Processing failed'
-    }
+    setUploadedFiles((files) => files.filter((f) => f.id !== id))
   }
 
   return (
-    <div className="space-y-6">
-      {/* Upload Area */}
-      <Card className="p-8">
-        <div
-          {...getRootProps()}
-          className={`
-            border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors
-            ${isDragActive 
-              ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20' 
-              : 'border-gray-300 dark:border-gray-600 hover:border-blue-400'
-            }
-            ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}
-          `}
-        >
-          <input {...getInputProps()} />
-          <Upload className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-          
-          {isDragActive ? (
-            <p className="text-lg text-blue-600 dark:text-blue-400">
-              Drop the files here...
-            </p>
-          ) : (
-            <div>
-              <p className="text-lg text-gray-600 dark:text-gray-300 mb-2">
-                Drag & drop files here, or click to select
-              </p>
-              <p className="text-sm text-gray-500">
-                Supports PDF, TXT, DOC, DOCX (max 50MB)
-              </p>
-            </div>
-          )}
-          
-          {isUploading && (
-            <p className="text-sm text-blue-600 mt-2">
-              Uploading files...
-            </p>
-          )}
-        </div>
-      </Card>
+    <div className="space-y-4">
+      <div
+        {...getRootProps()}
+        className={cn(
+          'panel edge-light group relative cursor-pointer rounded-[var(--radius-panel)] p-10 text-center',
+          'transition-all duration-300',
+          isDragActive && !isDragReject && 'accent-glow scale-[1.005]',
+          isDragReject && 'border-[color-mix(in_oklab,var(--critical)_50%,transparent)]',
+          isUploading && 'pointer-events-none opacity-60'
+        )}
+      >
+        <input {...getInputProps()} />
 
-      {/* Upload Status */}
+        <span
+          className={cn(
+            'mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-hairline bg-elevated',
+            'transition-transform duration-300 group-hover:-translate-y-0.5'
+          )}
+        >
+          <CloudUpload
+            className={cn(
+              'h-6 w-6 transition-colors',
+              isDragActive ? 'text-accent' : 'text-ink-muted'
+            )}
+          />
+        </span>
+
+        <p className="mt-4 text-[15px] font-medium text-ink">
+          {isDragActive ? 'Drop to upload' : 'Drag files here, or click to browse'}
+        </p>
+        <p className="mt-1.5 text-[13px] text-ink-muted">
+          PDF, TXT, MD, DOC or DOCX — up to 50 MB each
+        </p>
+
+        <p className="mt-5 text-[12px] leading-relaxed text-ink-faint">
+          Files upload straight to S3, then a worker chunks, embeds and indexes them into Pinecone.
+        </p>
+      </div>
+
       {uploadedFiles.length > 0 && (
-        <Card className="p-6">
-          <h3 className="text-lg font-semibold mb-4">Upload Status</h3>
-          <div className="space-y-3">
-            {uploadedFiles.map((fileData) => (
-              <div
-                key={fileData.id}
-                className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800 rounded-lg"
+        <Card title="Upload queue" subtitle={`${uploadedFiles.length} file(s) this session`}>
+          <ul className="space-y-2.5">
+            {uploadedFiles.map((entry) => (
+              <li
+                key={entry.id}
+                className="flex items-center gap-3 rounded-xl border border-hairline bg-elevated/40 p-3"
               >
-                <div className="flex items-center space-x-3 flex-1">
-                  <FileText className="h-5 w-5 text-gray-500" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-                      {fileData.file.name}
-                    </p>
-                    <div className="flex items-center space-x-2">
-                      {getStatusIcon(fileData.status)}
-                      <p className="text-xs text-gray-500">
-                        {getStatusText(fileData.status)}
-                      </p>
-                    </div>
-                    
-                    {/* Progress Bar */}
-                    {(fileData.status === 'uploading' || fileData.status === 'processing') && (
-                      <div className="mt-2">
-                        <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                          <div
-                            className="bg-blue-500 h-2 rounded-full transition-all duration-300"
-                            style={{ width: `${fileData.progress}%` }}
-                          />
-                        </div>
-                        <p className="text-xs text-gray-500 mt-1">
-                          {fileData.progress}%
-                        </p>
-                      </div>
-                    )}
-                    
-                    {/* Error Message */}
-                    {fileData.error && (
-                      <p className="text-xs text-red-500 mt-1">
-                        {fileData.error}
-                      </p>
-                    )}
-                    
-                    {/* Document ID */}
-                    {fileData.documentId && (
-                      <p className="text-xs text-gray-400 mt-1">
-                        ID: {fileData.documentId}
-                      </p>
-                    )}
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-hairline bg-elevated">
+                  <FileText className="h-4 w-4 text-ink-muted" />
+                </span>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="truncate text-[13px] font-medium text-ink">{entry.file.name}</p>
+                    <StatusBadge status={entry.status} size="sm" />
                   </div>
+
+                  <p className="mt-0.5 text-[11px] text-ink-faint">
+                    {formatFileSize(entry.file.size)}
+                    {entry.error ? ` · ${entry.error}` : ''}
+                  </p>
+
+                  {(entry.status === 'uploading' || entry.status === 'processing') && (
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-elevated">
+                      <div
+                        className={cn(
+                          'h-full rounded-full bg-accent transition-[width] duration-300',
+                          entry.status === 'processing' && 'animate-pulse'
+                        )}
+                        style={{ width: `${entry.status === 'processing' ? 100 : entry.progress}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
-                
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => removeFile(fileData.id)}
-                  className="ml-2"
+
+                <button
+                  onClick={() => removeFile(entry.id)}
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-ink-faint transition-colors hover:bg-elevated hover:text-ink"
+                  aria-label={`Remove ${entry.file.name}`}
                 >
-                  <XCircle className="h-4 w-4" />
-                </Button>
-              </div>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         </Card>
       )}
-
-      {/* Instructions */}
-      <Alert variant="info" title="How it works">
-        <div className="text-sm space-y-2">
-          <p><strong>1. Upload:</strong> Files are uploaded directly to S3 using presigned URLs</p>
-          <p><strong>2. Processing:</strong> Celery workers download and process files through the RAG pipeline</p>
-          <p><strong>3. Indexing:</strong> Documents are chunked, embedded, and stored in Pinecone for retrieval</p>
-          <p><strong>4. Ready:</strong> Documents become available for chat queries</p>
-        </div>
-      </Alert>
     </div>
   )
 }

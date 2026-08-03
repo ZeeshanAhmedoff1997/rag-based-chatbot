@@ -48,6 +48,21 @@ def get_current_user(
     return user
 
 
+def require_admin(
+    current_user: User = Depends(get_current_user)
+) -> User:
+    """
+    Dependency for admin-only endpoints. Requires an authenticated, active admin.
+    """
+    if not current_user.can_access_admin():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges required",
+        )
+
+    return current_user
+
+
 def get_current_user_optional(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
     db: Session = Depends(get_session)

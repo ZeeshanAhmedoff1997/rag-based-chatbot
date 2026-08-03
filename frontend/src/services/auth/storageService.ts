@@ -1,5 +1,6 @@
 import { STORAGE_KEYS } from '@/lib/constants'
-import { User, TokenResponse } from '@/types/auth'
+import type { TokenResponse } from '@/types/api'
+import type { User } from '@/types/auth'
 
 export class StorageService {
   private isClient(): boolean {

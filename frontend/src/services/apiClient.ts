@@ -64,17 +64,32 @@ class ApiClient {
       async (error) => {
         const originalRequest = error.config
 
-        if (error.response?.status === 401 && !originalRequest._retry) {
+        if (error.response?.status === 401 && !originalRequest?._retry) {
           originalRequest._retry = true
 
-          try {
-            await this.refreshToken()
-            return this.client(originalRequest)
-      } catch {
-            this.clearAuth()
-            window.location.href = '/login'
-            return Promise.reject(new AuthError('Session expired'))
+          const hasRefreshToken =
+            typeof window !== 'undefined' && !!localStorage.getItem('refresh_token')
+
+          if (hasRefreshToken) {
+            try {
+              await this.refreshToken()
+              return this.client(originalRequest)
+            } catch {
+              // fall through to the sign-out path below
+            }
           }
+
+          this.clearAuth()
+
+          // Anonymous visitors hit 401s on admin-only routes as a matter of
+          // course; bouncing them out of the page they're on (or looping on
+          // /login itself) is worse than surfacing the error to the caller.
+          const path = typeof window !== 'undefined' ? window.location.pathname : ''
+          if (path.startsWith('/admin')) {
+            window.location.href = '/login?next=/admin'
+          }
+
+          return Promise.reject(new AuthError('Session expired'))
         }
 
         if (!error.response) {

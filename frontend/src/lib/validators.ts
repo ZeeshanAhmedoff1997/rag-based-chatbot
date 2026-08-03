@@ -27,6 +27,29 @@ export const registerSchema = z.object({
   path: ['confirmPassword'],
 })
 
+/**
+ * What `POST /auth/register` actually accepts — email and password only.
+ * `registerSchema` above additionally collects a username, which the backend
+ * has no field for; use this one for the sign-up form so nothing is silently
+ * discarded.
+ */
+export const signUpSchema = z
+  .object({
+    email: z.string().email('Please enter a valid email address'),
+    password: z
+      .string()
+      .min(8, 'Password must be at least 8 characters')
+      .regex(
+        /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/,
+        'Include at least one lowercase letter, one uppercase letter, and one number',
+      ),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords don't match",
+    path: ['confirmPassword'],
+  })
+
 // Chat Schemas
 export const chatMessageSchema = z.object({
   message: z
@@ -175,6 +198,7 @@ export function validatePassword(password: string): { isValid: boolean; errors: 
 // Type exports
 export type LoginFormData = z.infer<typeof loginSchema>
 export type RegisterFormData = z.infer<typeof registerSchema>
+export type SignUpFormData = z.infer<typeof signUpSchema>
 export type ChatMessageFormData = z.infer<typeof chatMessageSchema>
 export type CreateSessionFormData = z.infer<typeof createSessionSchema>
 export type FileUploadFormData = z.infer<typeof fileUploadSchema>

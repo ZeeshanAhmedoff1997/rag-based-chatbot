@@ -1,6 +1,7 @@
-"use client"
+'use client'
 
 import React from 'react'
+import { RotateCcw, TriangleAlert } from 'lucide-react'
 
 interface ErrorBoundaryProps {
   children: React.ReactNode
@@ -35,17 +36,29 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       }
 
       return (
-        <div className="flex flex-col items-center justify-center p-8 text-center">
-          <div className="text-error text-4xl mb-4">⚠️</div>
-          <h2 className="text-lg font-semibold mb-2">Something went wrong</h2>
-          <p className="text-base-content/70 mb-4">
-            An unexpected error occurred. Please try refreshing the page.
-          </p>
+        <div className="flex flex-col items-center justify-center gap-3 p-8 text-center">
+          <span
+            className="grid h-11 w-11 place-items-center rounded-2xl border"
+            style={{
+              color: 'var(--critical)',
+              borderColor: 'color-mix(in oklab, var(--critical) 30%, transparent)',
+              backgroundColor: 'color-mix(in oklab, var(--critical) 10%, transparent)',
+            }}
+          >
+            <TriangleAlert className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="text-sm font-semibold text-ink">Something went wrong</h2>
+            <p className="mt-1 max-w-sm text-[13px] text-ink-muted">
+              {this.state.error?.message || 'An unexpected error occurred while rendering this view.'}
+            </p>
+          </div>
           <button
             onClick={() => this.setState({ hasError: false, error: undefined })}
-            className="btn btn-primary btn-sm"
+            className="inline-flex items-center gap-2 rounded-xl border border-hairline bg-elevated px-3.5 py-2 text-[13px] font-medium text-ink transition-colors hover:border-hairline-strong"
           >
-            Try Again
+            <RotateCcw className="h-3.5 w-3.5" />
+            Try again
           </button>
         </div>
       )

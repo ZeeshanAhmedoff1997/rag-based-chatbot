@@ -1,8 +1,9 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { initializeAnonymousUser, createAnonymousUser, getCurrentUser, loginUser } from '@/services/api/authService'
-import type { LoginRequest, TokenResponse } from '@/types/api'
+import { initializeAnonymousUser, createAnonymousUser, getCurrentUser, loginUser, registerUser } from '@/services/api/authService'
+import { apiClient } from '@/services/apiClient'
+import type { LoginRequest, RegisterRequest, TokenResponse } from '@/types/api'
 import { useCallback, useEffect, useState } from 'react'
 
 // Query Keys
@@ -63,10 +64,12 @@ export function useLogin() {
   return useMutation({
     mutationFn: (credentials: LoginRequest) => loginUser(credentials),
     onSuccess: async (tokenResponse: TokenResponse) => {
-      // Store tokens in localStorage or secure storage
-      localStorage.setItem('access_token', tokenResponse.access_token)
+      // setAccessToken persists AND updates the client's in-memory token.
+      // Writing localStorage alone leaves the singleton holding null until a
+      // full page reload, so every following request goes out unauthenticated.
+      apiClient.setAccessToken(tokenResponse.access_token)
       localStorage.setItem('refresh_token', tokenResponse.refresh_token)
-      
+
       // Get the current anonymous user_id before clearing it
       const anonymousUserId = localStorage.getItem('rag_user_id')
       
@@ -102,6 +105,47 @@ export function useLogin() {
     },
     onError: (error) => {
       console.error('Login failed:', error)
+    },
+  })
+}
+
+/**
+ * Hook for user registration.
+ *
+ * `POST /auth/register` creates the account and returns tokens in one step, so
+ * a successful sign-up leaves the user signed in — the same anonymous-session
+ * merge that `useLogin` performs applies here too.
+ */
+export function useRegister() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (credentials: RegisterRequest) => registerUser(credentials),
+    onSuccess: async (tokenResponse: TokenResponse) => {
+      apiClient.setAccessToken(tokenResponse.access_token)
+      localStorage.setItem('refresh_token', tokenResponse.refresh_token)
+
+      const anonymousUserId = localStorage.getItem('rag_user_id')
+
+      try {
+        if (anonymousUserId) {
+          const mergedData = await initializeAnonymousUser({ user_id: anonymousUserId })
+          localStorage.setItem('rag_user_id', mergedData.user.id)
+          queryClient.setQueryData(authKeys.initialize(mergedData.user.id), mergedData)
+          queryClient.setQueryData(authKeys.user(), mergedData)
+          queryClient.removeQueries({ queryKey: authKeys.initialize(anonymousUserId) })
+        } else {
+          queryClient.invalidateQueries({ queryKey: authKeys.user() })
+        }
+      } catch (error) {
+        console.error('Failed to merge anonymous sessions:', error)
+        localStorage.removeItem('rag_user_id')
+        queryClient.removeQueries({ queryKey: authKeys.initialize() })
+        queryClient.invalidateQueries({ queryKey: authKeys.user() })
+      }
+    },
+    onError: (error) => {
+      console.error('Registration failed:', error)
     },
   })
 }
@@ -166,10 +210,11 @@ export function useAuth() {
   const clearUser = useCallback(() => {
     setUserId(null)
     setIsAuthenticated(false)
+    // clearAuth drops the client's in-memory token too — removing only the
+    // localStorage keys would leave the singleton still sending the old one.
+    apiClient.clearAuth()
     if (typeof window !== 'undefined') {
       localStorage.removeItem('rag_user_id')
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('refresh_token')
     }
     queryClient.clear()
   }, [queryClient])
